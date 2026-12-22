@@ -159,7 +159,10 @@ const styles = `
   flex-direction: column;
   padding: 4px;
   border-radius: var(--dsw-radius-lg, var(--dsw-radius-xl, 12px));
-  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-1));
+  /* Same material as the primary model menu; --dsw-specific-menu is the
+     near-opaque macOS fallback for overlays without MenuSurface's backing. */
+  background: var(--dsw-specific-menu, var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-1)));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-prominent);
 }
 .dsh-advisor-submenu-title {
