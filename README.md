@@ -1,4 +1,4 @@
-# dsh-advisor
+# @mosaicaccount/dsh-advisor
 
 给 DeepSeek Harness 增加一个可单独配置的“顾问模型”。主模型在对话中遇到不确定的地方时，可以调用 `advisor` 工具向顾问模型要一份独立的第二意见，然后继续自己完成工作。
 
@@ -18,7 +18,7 @@ pnpm install
 pnpm build
 ```
 
-然后在 DSH 的**设置 → 插件**里点**添加插件**，选择这个目录（`dsh-advisor-worktree`），按页面提示启用即可。也可以让 DSH 调用 `plugin_manager` 的 `install_bundle` 动作，目标填这个目录的绝对路径。
+然后在 DSH 的**设置 → 插件**里点**添加插件**，选择本仓库目录（`dsh-advisor`），按页面提示启用即可。也可以让 DSH 调用 `plugin_manager` 的 `install_bundle` 动作，目标填这个目录的绝对路径。
 
 ## 配置顾问模型
 

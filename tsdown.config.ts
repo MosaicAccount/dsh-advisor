@@ -1,7 +1,7 @@
 import { defineConfig, type UserConfig } from 'tsdown'
 
 /** The module id used by the DSH Web shell's client module loader. */
-const PACKAGE_NAME = 'dsh-advisor'
+const PACKAGE_NAME = '@mosaicaccount/dsh-advisor'
 
 /**
  * Modules that the Web shell already owns. Keeping these as `require(...)` calls
