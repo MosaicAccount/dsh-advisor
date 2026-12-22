@@ -20,6 +20,9 @@ importers:
       '@deepseek-ai/dsh-client-locale':
         specifier: 0.3.0-rc.4
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)
+      '@deepseek-ai/dsh-client-ui-model-selection':
+        specifier: 0.3.0-rc.4
+        version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/dsh-client-ui-renderer':
         specifier: 0.3.0-rc.4
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)
@@ -116,6 +119,11 @@ packages:
 
   '@deepseek-ai/dsh-client-locale@0.3.0-rc.4':
     resolution: {integrity: sha512-8otc4qF57i6/YpBvYjigTz2jwAvCA7h3Yt9sdNE+zbmgYMub+eQ7cTIPomu4CqhD395NYIjOy+DD0+Dkf2wdQw==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.1
+
+  '@deepseek-ai/dsh-client-ui-model-selection@0.3.0-rc.4':
+    resolution: {integrity: sha512-MORxInFzlYVnuOk696DjitCZFh5KGyoFvEQzjV3LqelxZOgtYzsR+0KZmDZHguW4bQmzq4JfCVAUAsSQb58mcg==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.1
 
@@ -1251,6 +1259,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.2.1
       '@deepseek-ai/schemastery': 3.20.1
+
+  '@deepseek-ai/dsh-client-ui-model-selection@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.1
 
   '@deepseek-ai/dsh-client-ui-renderer@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)':
     dependencies:

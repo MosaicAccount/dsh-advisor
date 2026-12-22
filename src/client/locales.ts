@@ -1,20 +1,14 @@
-/** Browser copy for the advisor settings card. */
+/** Browser copy for the advisor settings card and model-menu chooser. */
 
 /** English dictionary, the key-set source of truth. */
 export const en = {
   title: 'Advisor model',
   description:
     'A second model the main agent can ask for advice. The advisor sees the visible conversation text, not images or the main model\'s reasoning; the main model still makes the final call.',
-  sessionTitle: 'This conversation',
-  sessionDescription:
-    'Choose a model for this conversation only. New conversations use the default advisor model below.',
-  sessionModel: 'Advisor model for this conversation',
+  menuTitle: 'Advisor',
+  menuDefault: 'Default',
+  menuChooseAdvisor: 'Choose advisor',
   sessionFollowDefault: 'Use the default advisor',
-  sessionNoConversation: 'Open a conversation first to set an advisor model just for it.',
-  sessionCustom: 'Custom',
-  sessionFollowing: 'Using default',
-  sessionSaved: 'This conversation’s advisor model updated.',
-  sessionReset: 'This conversation now follows the default advisor model.',
   defaultTitle: 'Default advisor model',
   defaultDescription: 'Used by new conversations and any conversation without its own selection.',
   statusOn: 'Enabled',
@@ -56,15 +50,10 @@ export const zh: Record<AdvisorLocaleKey, string> = {
   title: '顾问模型',
   description:
     '主 Agent 可以在需要时咨询的第二个模型。顾问只能看到当前可见的对话文本，看不到图片和主模型的推理过程；最终仍由主模型做决定。',
-  sessionTitle: '当前会话',
-  sessionDescription: '可为当前会话单独选择顾问模型；新建会话会使用下方的默认顾问模型。',
-  sessionModel: '当前会话的顾问模型',
+  menuTitle: '顾问',
+  menuDefault: '默认',
+  menuChooseAdvisor: '选择顾问',
   sessionFollowDefault: '跟随默认顾问模型',
-  sessionNoConversation: '请先打开一个会话，再为它单独设置顾问模型。',
-  sessionCustom: '已自定义',
-  sessionFollowing: '跟随默认',
-  sessionSaved: '当前会话的顾问模型已更新。',
-  sessionReset: '当前会话已恢复使用默认顾问模型。',
   defaultTitle: '默认顾问模型',
   defaultDescription: '新会话以及未单独设置顾问模型的会话会使用这里的设置。',
   statusOn: '已启用',

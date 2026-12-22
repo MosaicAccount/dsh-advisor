@@ -4,10 +4,11 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ADVISOR_SETTINGS_NAMESPACE, type AdvisorSettings } from '../shared.js'
 import { AdvisorFooter, type AdvisorCatalogResult } from './AdvisorFooter.js'
+import { AdvisorMenuEntry, AdvisorMenuPane } from './AdvisorMenu.js'
 import { en, zh, type AdvisorLocaleKey } from './locales.js'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -17,16 +18,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 export const name = ADVISOR_SETTINGS_NAMESPACE
-export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'uiSession'] as const
+export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms'] as const
 
 /** Browser entry: register locale copy and the advisor card under the Models page. */
 export function apply(ctx: Context): void {
   const form = ctx.configForms.get<AdvisorSettings>(ADVISOR_SETTINGS_NAMESPACE)
-  const currentSession = ctx.uiSession.adapter.current
-  const sessionIdSource = {
-    getSnapshot: () => currentSession.getSnapshot().key,
-    subscribe: (listener: () => void) => currentSession.subscribe(listener),
-  }
   ctx.effect(
     () => ctx.locale.register('dsh-advisor', { zh, en }),
     'dsh-advisor: register locale copy',
@@ -77,8 +73,28 @@ export function apply(ctx: Context): void {
         id: 'dsh-advisor',
         order: 50,
         locale: 'dsh-advisor',
-        inject: () => ({ form, loadCatalog, sessionIdSource }),
+        inject: () => ({ form, loadCatalog }),
       }, AdvisorFooter))),
     'dsh-advisor: register the advisor settings card',
+  )
+  ctx.effect(
+    () => ctx.slots.inject('conversation.input.model.options', () =>
+      ctx.slots.register({
+        name: 'conversation.input.model.options',
+        id: 'dsh-advisor',
+        locale: 'dsh-advisor',
+        inject: () => ({ form, loadCatalog }),
+      }, AdvisorMenuEntry)),
+    'dsh-advisor: register the model-menu advisor entry',
+  )
+  ctx.effect(
+    () => ctx.slots.inject('conversation.input.model.pane', () =>
+      ctx.slots.register({
+        name: 'conversation.input.model.pane',
+        key: 'dsh-advisor',
+        locale: 'dsh-advisor',
+        inject: () => ({ form, loadCatalog }),
+      }, AdvisorMenuPane)),
+    'dsh-advisor: register the model-menu advisor pane',
   )
 }
