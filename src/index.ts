@@ -12,6 +12,7 @@ import {
   ADVISOR_SETTINGS_NAMESPACE,
   ADVISOR_TOOL_NAME,
   type AdvisorSettings,
+  resolveAdvisorSettings,
 } from './shared.js'
 
 export const name = ADVISOR_SETTINGS_NAMESPACE
@@ -50,15 +51,24 @@ export const Config = z.object({
     .default(ADVISOR_DEFAULTS.timeoutSeconds)
     .description('Time limit for one advisor consultation, in seconds.')
     .volatile(),
+  sessionSelections: z
+    .dict(z.object({
+      provider: z.string().default(''),
+      model: z.string().default(''),
+      reasoningEffort: z.string().default(''),
+    }))
+    .default({})
+    .description('Advisor model overrides for individual conversations, keyed by session id.')
+    .volatile(),
 })
 
 type ConfigValue = Schemastery.TypeT<typeof Config>
 
 /** Snapshot the live config for one tool call. */
-function readSettings(config: ConfigValue): AdvisorSettings {
+function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings {
   const clamp = (value: number, min: number, max: number): number =>
     Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value : min)))
-  return {
+  return resolveAdvisorSettings({
     provider: config.provider.get() ?? '',
     model: config.model.get() ?? '',
     reasoningEffort: config.reasoningEffort.get() ?? '',
@@ -72,7 +82,8 @@ function readSettings(config: ConfigValue): AdvisorSettings {
       ADVISOR_LIMITS.timeoutSeconds.min,
       ADVISOR_LIMITS.timeoutSeconds.max,
     ),
-  }
+    sessionSelections: config.sessionSelections.get() ?? {},
+  }, sessionId)
 }
 
 const outputSchema: JsonSchemaNode = {
@@ -115,7 +126,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
           message: 'The advisor is only available from an agent session. Continue with your own judgement.',
         }
       }
-      const settings = readSettings(config)
+      const settings = readSettings(config, agent.session.id)
       let messages: Message[]
       try {
         messages = agent.session.deriveMessages()

@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ADVISOR_SETTINGS_NAMESPACE, type AdvisorSettings } from '../shared.js'
 import { AdvisorFooter, type AdvisorCatalogResult } from './AdvisorFooter.js'
@@ -16,11 +17,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 export const name = ADVISOR_SETTINGS_NAMESPACE
-export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms'] as const
+export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'uiSession'] as const
 
 /** Browser entry: register locale copy and the advisor card under the Models page. */
 export function apply(ctx: Context): void {
   const form = ctx.configForms.get<AdvisorSettings>(ADVISOR_SETTINGS_NAMESPACE)
+  const currentSession = ctx.uiSession.adapter.current
+  const sessionIdSource = {
+    getSnapshot: () => currentSession.getSnapshot().key,
+    subscribe: (listener: () => void) => currentSession.subscribe(listener),
+  }
   ctx.effect(
     () => ctx.locale.register('dsh-advisor', { zh, en }),
     'dsh-advisor: register locale copy',
@@ -71,7 +77,7 @@ export function apply(ctx: Context): void {
         id: 'dsh-advisor',
         order: 50,
         locale: 'dsh-advisor',
-        inject: () => ({ form, loadCatalog }),
+        inject: () => ({ form, loadCatalog, sessionIdSource }),
       }, AdvisorFooter))),
     'dsh-advisor: register the advisor settings card',
   )
