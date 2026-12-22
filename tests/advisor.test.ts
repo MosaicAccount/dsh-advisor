@@ -70,6 +70,12 @@ describe('runAdvisor', () => {
     expect(called).toBe(false)
     expect(result.status).toBe('not_configured')
     expect(result.message).toContain('Settings → Models')
+    expect(result.call).toEqual({
+      provider: '',
+      model: 'model-a',
+      reasoningEffort: '',
+      requested: false,
+    })
   })
 
   it('sends only the advisor system prompt and the bounded transcript', async () => {
@@ -82,7 +88,14 @@ describe('runAdvisor', () => {
 
     const result = await runAdvisor(llm, options({ provider: ' provider-a ', model: ' model-a ', reasoningEffort: ' high ' }))
 
-    expect(result).toEqual({ status: 'advice', message: 'Look at the parser.' })
+    expect(result).toMatchObject({ status: 'advice', message: 'Look at the parser.' })
+    expect(result.call).toMatchObject({
+      provider: 'provider-a',
+      model: 'model-a',
+      reasoningEffort: 'high',
+      requested: true,
+      answer: 'Look at the parser.',
+    })
     expect(capture.config).toEqual({
       provider: 'provider-a',
       model: 'model-a',
@@ -95,6 +108,7 @@ describe('runAdvisor', () => {
     const sent = capture.request?.messages[0]?.content[0]
     expect(sent?.type).toBe('text')
     expect(sent?.type === 'text' ? sent.text : '').toContain('Fix the parser bug.')
+    expect(result.call.question).toBe(sent?.type === 'text' ? sent.text : undefined)
     expect(capture.request?.tools).toBeUndefined()
   })
 
@@ -106,7 +120,17 @@ describe('runAdvisor', () => {
       yield stop()
     }, capture)
 
-    await expect(runAdvisor(llm, options())).resolves.toEqual({ status: 'advice', message: 'final answer' })
+    await expect(runAdvisor(llm, options())).resolves.toMatchObject({
+      status: 'advice',
+      message: 'final answer',
+      call: {
+        provider: 'provider-a',
+        model: 'model-a',
+        reasoningEffort: '',
+        requested: true,
+        answer: 'final answer',
+      },
+    })
   })
 
   it('marks an answer cut by max-tokens as truncated and tells the main model to continue', async () => {
@@ -148,6 +172,7 @@ describe('runAdvisor', () => {
     expect(result.status).toBe('error')
     expect(result.message).toContain('tried to call a tool')
     expect(result.message).toContain('I need to run a command.')
+    expect(result.call.answer).toBe('I need to run a command.')
   })
 
   it('surfaces a provider failure as a normal advisory message', async () => {
@@ -178,6 +203,12 @@ describe('runAdvisor', () => {
     expect(result.status).toBe('error')
     expect(result.message).toContain('could not be prepared')
     expect(result.message).toContain('no route for provider-a')
+    expect(result.call).toEqual({
+      provider: 'provider-a',
+      model: 'model-a',
+      reasoningEffort: '',
+      requested: false,
+    })
   })
 
   it('returns timeout when the deadline aborts the stream', async () => {
@@ -194,6 +225,7 @@ describe('runAdvisor', () => {
     expect(capture.request?.signal?.aborted).toBe(true)
     expect(result.status).toBe('timeout')
     expect(result.message).toContain('timed out')
+    expect(result.call).toMatchObject({ requested: true, answer: '' })
   })
 
   it('propagates cancellation from the calling agent instead of returning advice', async () => {

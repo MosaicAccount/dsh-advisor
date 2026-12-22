@@ -9,7 +9,10 @@ import type {
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { AdvisorCall, AdvisorResult } from './shared.js'
 import { buildTranscript, transcriptBudgetChars } from './transcript.js'
+
+export type { AdvisorCall, AdvisorResult, AdvisorStatus } from './shared.js'
 
 /** The advisor is a reviewer, not another agent in the conversation. */
 export const ADVISOR_SYSTEM_PROMPT = `You are an advisor to another AI agent that is partway through a coding task. Below is the transcript of the conversation so far: the user's messages, the agent's visible replies, and its tool calls and results.
@@ -28,15 +31,6 @@ Rules:
 - If the work meets the user's request so far and nothing important is missing, say so in one sentence and stop.
 - Address the agent directly. Be specific. Do not claim to have run anything. Keep your answer under 300 words unless a concise answer would lose something important.`
 
-/** What one consultation reports to the calling agent. */
-export type AdvisorStatus = 'advice' | 'truncated' | 'not_configured' | 'timeout' | 'error'
-
-/** A consultation always returns a model-readable message instead of throwing for expected failures. */
-export interface AdvisorResult {
-  status: AdvisorStatus
-  message: string
-}
-
 /** Per-call settings after defaults and bounds have been applied by the host tool. */
 export interface AdvisorRunOptions {
   provider: string
@@ -53,6 +47,9 @@ export interface AdvisorRunOptions {
 
 const CONTINUE_GUIDANCE = 'Continue with your own judgement.'
 
+/** The model-readable part of a result, before the card's call record is attached. */
+type AdvisorMessage = Pick<AdvisorResult, 'status' | 'message'>
+
 /** Keep provider errors useful without dumping a long provider response. */
 function describeError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? 'unknown error')
@@ -65,7 +62,7 @@ function describeError(error: unknown): string {
 function resultForFinish(
   finish: FinishReason | undefined,
   text: string,
-): AdvisorResult | undefined {
+): AdvisorMessage | undefined {
   if (finish === undefined) {
     if (text.length > 0) {
       return {
@@ -135,11 +132,18 @@ export async function runAdvisor(
   llm: Pick<LlmRuntime, 'prepareCall'>,
   options: AdvisorRunOptions,
 ): Promise<AdvisorResult> {
-  if (options.provider.trim() === '' || options.model.trim() === '') {
+  const call: AdvisorCall = {
+    provider: options.provider.trim(),
+    model: options.model.trim(),
+    reasoningEffort: options.reasoningEffort?.trim() ?? '',
+    requested: false,
+  }
+  if (call.provider === '' || call.model === '') {
     return {
       status: 'not_configured',
       message:
         'No advisor model is configured. Continue with your own judgement; the user can set one in Settings → Models → Advisor model.',
+      call,
     }
   }
   if (options.signal.aborted) throw abortReason(options.signal, 'Advisor consultation cancelled')
@@ -150,10 +154,10 @@ export async function runAdvisor(
   let prepared: Awaited<ReturnType<LlmRuntime['prepareCall']>>
 
   try {
-    const effort = options.reasoningEffort?.trim()
+    const effort = call.reasoningEffort
     const config: LlmCallConfig = {
-      provider: options.provider.trim(),
-      model: options.model.trim(),
+      provider: call.provider,
+      model: call.model,
       maxTokens: options.maxTokens,
       ...(effort ? { reasoningEffort: effort as ReasoningEffortId } : {}),
     }
@@ -161,9 +165,17 @@ export async function runAdvisor(
   } catch (error) {
     if (options.signal.aborted) throw abortReason(options.signal, 'Advisor consultation cancelled')
     if (deadline.aborted) {
-      return { status: 'timeout', message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}` }
+      return {
+        status: 'timeout',
+        message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}`,
+        call,
+      }
     }
-    return { status: 'error', message: `The advisor request could not be prepared: ${describeError(error)}. ${CONTINUE_GUIDANCE}` }
+    return {
+      status: 'error',
+      message: `The advisor request could not be prepared: ${describeError(error)}. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
   }
 
   let finish: FinishReason | undefined
@@ -174,6 +186,9 @@ export async function runAdvisor(
       maxChars: transcriptBudgetChars(prepared.context?.contextWindow, options.maxTokens),
     })
     const userBlock: ContentBlock = { type: 'text', text: transcript.text }
+    call.question = transcript.text
+    call.answer = ''
+    call.requested = true
     const stream = prepared.stream({
       ...prepared.config,
       system: ADVISOR_SYSTEM_PROMPT,
@@ -191,20 +206,35 @@ export async function runAdvisor(
       }
     }
   } catch (error) {
+    if (call.requested) call.answer = assembleText(blocks)
     if (options.signal.aborted) throw abortReason(options.signal, 'Advisor consultation cancelled')
     if (deadline.aborted) {
-      return { status: 'timeout', message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}` }
+      return {
+        status: 'timeout',
+        message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}`,
+        call,
+      }
     }
-    return { status: 'error', message: `The advisor call failed: ${describeError(error)}. ${CONTINUE_GUIDANCE}` }
+    return {
+      status: 'error',
+      message: `The advisor call failed: ${describeError(error)}. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
   }
 
   if (options.signal.aborted) throw abortReason(options.signal, 'Advisor consultation cancelled')
+  call.answer = assembleText(blocks)
   if (deadline.aborted) {
-    return { status: 'timeout', message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}` }
+    return {
+      status: 'timeout',
+      message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
   }
 
-  return resultForFinish(finish, assembleText(blocks)) ?? {
+  const message = resultForFinish(finish, call.answer) ?? {
     status: 'error',
     message: `The advisor returned an unknown result. ${CONTINUE_GUIDANCE}`,
   }
+  return { ...message, call }
 }

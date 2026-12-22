@@ -6,8 +6,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { ADVISOR_SETTINGS_NAMESPACE, type AdvisorSettings } from '../shared.js'
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import { ADVISOR_SETTINGS_NAMESPACE, ADVISOR_TOOL_NAME, type AdvisorSettings } from '../shared.js'
 import { AdvisorFooter, type AdvisorCatalogResult } from './AdvisorFooter.js'
+import { AdvisorCallCard } from './AdvisorCallCard.js'
 import { AdvisorMenuEntry, AdvisorMenuPane } from './AdvisorMenu.js'
 import { en, zh, type AdvisorLocaleKey } from './locales.js'
 
@@ -26,6 +28,14 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () => ctx.locale.register('dsh-advisor', { zh, en }),
     'dsh-advisor: register locale copy',
+  )
+  ctx.effect(
+    () => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+      name: 'tool.call.toolview',
+      key: ADVISOR_TOOL_NAME,
+      locale: 'dsh-advisor',
+    }, AdvisorCallCard)),
+    'dsh-advisor: register the advisor call card',
   )
 
   const loadCatalog = async (): Promise<AdvisorCatalogResult> => {

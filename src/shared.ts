@@ -16,6 +16,35 @@ export interface AdvisorSessionSelection {
   reasoningEffort: string
 }
 
+/** Terminal state of one advisor consultation. */
+export const ADVISOR_STATUSES = ['advice', 'truncated', 'not_configured', 'timeout', 'error'] as const
+
+/** Outcome of one advisor consultation. */
+export type AdvisorStatus = (typeof ADVISOR_STATUSES)[number]
+
+/** What the transcript card shows about the request that was actually made. */
+export interface AdvisorCall {
+  /** Provider route id, trimmed. Empty when no advisor is configured. */
+  provider: string
+  /** Provider model id, trimmed. Empty when no advisor is configured. */
+  model: string
+  /** Reasoning effort sent with the request; empty when the route default applies. */
+  reasoningEffort: string
+  /** True once a request has been handed to the advisor model. */
+  requested: boolean
+  /** Exact user turn sent to the advisor, absent before a request is made. */
+  question?: string
+  /** Raw answer text received from the advisor, absent before a request is made. */
+  answer?: string
+}
+
+/** One consultation result, including the evidence the transcript card shows. */
+export interface AdvisorResult {
+  status: AdvisorStatus
+  message: string
+  call: AdvisorCall
+}
+
 /** Settings after the schema has applied its defaults. */
 export interface AdvisorSettings {
   /** Provider route id. Empty means no advisor is configured. */
