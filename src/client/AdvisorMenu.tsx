@@ -81,11 +81,11 @@ const styles = `
   min-width: 0;
   padding: 4px 0;
 }
-.scrollable:has(> .dsh-advisor-menu-pane) {
+.scrollable:has(.dsh-advisor-menu-pane) {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
-.scrollable:has(> .dsh-advisor-menu-pane)::-webkit-scrollbar {
+.scrollable:has(.dsh-advisor-menu-pane)::-webkit-scrollbar {
   display: none;
 }
 .dsh-advisor-menu-heading {
@@ -152,6 +152,8 @@ const styles = `
   color: var(--dsw-alias-state-business-primary);
 }
 .dsh-advisor-submenu {
+  position: fixed;
+  z-index: 1200;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
