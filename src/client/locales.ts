@@ -1,0 +1,76 @@
+/** Browser copy for the advisor settings card. */
+
+/** English dictionary, the key-set source of truth. */
+export const en = {
+  title: 'Advisor model',
+  description:
+    'A second model the main agent can ask for advice. The advisor sees the visible conversation text, not images or the main model\'s reasoning; the main model still makes the final call.',
+  statusOn: 'Enabled',
+  statusOff: 'Off',
+  provider: 'Provider',
+  providerPlaceholder: 'Choose or enter a provider id',
+  model: 'Model',
+  modelPlaceholder: 'Choose or enter a model id',
+  reasoningEffort: 'Reasoning effort',
+  reasoningEffortPlaceholder: 'Provider default',
+  reasoningEffortHint: 'Optional. Leave blank to use the provider default.',
+  maxTokens: 'Max output tokens',
+  timeoutSeconds: 'Timeout (seconds)',
+  rangeHint: 'Allowed: {min}–{max}. Default: {default}.',
+  save: 'Save',
+  saving: 'Saving…',
+  saved: 'Advisor settings saved.',
+  disabled: 'Advisor disabled.',
+  disable: 'Disable advisor',
+  notConfigured: 'Choose a provider and model to enable the advisor.',
+  loading: 'Loading advisor settings…',
+  unavailable: 'Advisor settings are unavailable in this session.',
+  catalogLoading: 'Loading available models…',
+  catalogError: 'Could not load models: {error}',
+  catalogNote: 'Suggestions come from your configured providers. You can also type an id.',
+  retry: 'Retry',
+  readOnly: 'Settings are read-only in this session.',
+  invalidRange: 'Enter a whole number from {min} to {max}.',
+  pairRequired: 'Set both a provider and a model, or clear both.',
+  rejected: 'The host did not accept the change. Check the values and try again.',
+  saveError: 'Could not save: {error}',
+} as const
+
+/** Key union declared in the `dsh-advisor` locale namespace. */
+export type AdvisorLocaleKey = keyof typeof en
+
+/** Simplified Chinese dictionary, checked complete against the English key set. */
+export const zh: Record<AdvisorLocaleKey, string> = {
+  title: '顾问模型',
+  description:
+    '主 Agent 可以在需要时咨询的第二个模型。顾问只能看到当前可见的对话文本，看不到图片和主模型的推理过程；最终仍由主模型做决定。',
+  statusOn: '已启用',
+  statusOff: '未启用',
+  provider: '服务商',
+  providerPlaceholder: '选择或输入服务商 ID',
+  model: '模型',
+  modelPlaceholder: '选择或输入模型 ID',
+  reasoningEffort: '推理强度',
+  reasoningEffortPlaceholder: '服务商默认',
+  reasoningEffortHint: '可选，留空则使用服务商的默认设置。',
+  maxTokens: '最大输出 Token',
+  timeoutSeconds: '超时（秒）',
+  rangeHint: '可选值：{min}–{max}。默认：{default}。',
+  save: '保存',
+  saving: '正在保存…',
+  saved: '顾问模型设置已保存。',
+  disabled: '顾问模型已停用。',
+  disable: '停用顾问模型',
+  notConfigured: '选择服务商和模型后即可启用顾问。',
+  loading: '正在加载顾问设置…',
+  unavailable: '此会话无法使用顾问设置。',
+  catalogLoading: '正在加载可用模型…',
+  catalogError: '无法加载模型列表：{error}',
+  catalogNote: '建议列表来自已配置的服务商；也可以直接输入模型 ID。',
+  retry: '重试',
+  readOnly: '此会话中的设置为只读。',
+  invalidRange: '请输入 {min} 到 {max} 之间的整数。',
+  pairRequired: '请同时填写服务商和模型，或都清空。',
+  rejected: '主机未接受此更改，请检查输入后重试。',
+  saveError: '保存失败：{error}',
+}
