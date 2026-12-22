@@ -4,9 +4,9 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
-import type { AdvisorSettings } from '../shared.js'
+import type { AdvisorSessionSelection, AdvisorSettings } from '../shared.js'
 import type { AdvisorCatalogGroup, AdvisorCatalogResult } from './AdvisorFooter.js'
 
 /** Business face supplied by the client entry to the composer menu. */
@@ -57,18 +57,16 @@ const styles = `
   background: var(--dsw-alias-interactive-bg-hover);
 }
 .dsh-advisor-menu-entry-label {
+  flex: none;
+  white-space: nowrap;
+}
+.dsh-advisor-menu-entry-value {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.dsh-advisor-menu-entry-value {
-  flex: none;
-  max-width: 190px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  text-align: end;
   color: var(--dsw-alias-label-tertiary);
 }
 .dsh-advisor-menu-chevron {
@@ -82,6 +80,13 @@ const styles = `
   flex-direction: column;
   min-width: 0;
   padding: 4px 0;
+}
+.scrollable:has(> .dsh-advisor-menu-pane) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollable:has(> .dsh-advisor-menu-pane)::-webkit-scrollbar {
+  display: none;
 }
 .dsh-advisor-menu-heading {
   padding: 4px 8px 6px;
@@ -129,6 +134,10 @@ const styles = `
 .dsh-advisor-menu-option[aria-checked='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
 }
+.dsh-advisor-menu-model {
+  position: relative;
+  min-width: 0;
+}
 .dsh-advisor-menu-option-name {
   flex: 1;
   min-width: 0;
@@ -141,6 +150,21 @@ const styles = `
   width: 16px;
   height: 16px;
   color: var(--dsw-alias-state-business-primary);
+}
+.dsh-advisor-submenu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: var(--dsw-radius-lg, var(--dsw-radius-xl, 12px));
+  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-1));
+  box-shadow: var(--dsw-elevation-prominent);
+}
+.dsh-advisor-submenu-title {
+  padding: 4px 8px 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 .dsh-advisor-menu-hint {
   margin: 0;
@@ -202,6 +226,28 @@ function useCatalog(loadCatalog: () => Promise<AdvisorCatalogResult>) {
   }, [attempt, loadCatalog])
 
   return { catalog, retry: () => { setAttempt(value => value + 1) } }
+}
+
+interface SubmenuAnchor {
+  key: string
+  top: number
+  left: number
+  right: number
+}
+
+function submenuPosition(anchor: SubmenuAnchor, optionCount: number) {
+  const width = 176
+  const gap = 6
+  const margin = 8
+  const height = 42 + optionCount * 34
+  let left = anchor.left - gap - width
+  if (left < margin) left = anchor.right + gap
+  left = Math.max(margin, Math.min(left, window.innerWidth - margin - width))
+  const top = Math.max(
+    margin,
+    Math.min(anchor.top - 4, window.innerHeight - margin - height),
+  )
+  return { top, left, width }
 }
 
 function modelName(
@@ -268,24 +314,72 @@ export function AdvisorMenuEntry({
 
 /** Inline list for picking the advisor model used only by this session. */
 export function AdvisorMenuPane({
-  t, sessionId, locked, dismiss, reportFailure, form, loadCatalog,
+  t, sessionId, locked, dismiss, reportFailure, form, loadCatalog, useDocumentPortal,
 }: AdvisorMenuPaneProps) {
+  const Portal = useDocumentPortal()
   const snapshot = useFormSnapshot(form)
   const { catalog, retry } = useCatalog(loadCatalog)
   const [pending, setPending] = useState<string | null>(null)
+  const [openSubmenu, setOpenSubmenu] = useState<SubmenuAnchor | null>(null)
+  const closeTimer = useRef<number | null>(null)
+  const submenuRef = useRef<HTMLDivElement | null>(null)
   const value = snapshot.status === 'ready' ? snapshot.value : undefined
   const writable = snapshot.status === 'ready' && snapshot.writable
   const selection = value?.sessionSelections?.[sessionId]
 
+  useEffect(() => () => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (openSubmenu === null) return
+    const close = () => { setOpenSubmenu(null) }
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [openSubmenu])
+
+  const cancelClose = (): void => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current)
+      closeTimer.current = null
+    }
+  }
+
+  const closeSoon = (): void => {
+    cancelClose()
+    closeTimer.current = window.setTimeout(() => {
+      setOpenSubmenu(null)
+      closeTimer.current = null
+    }, 160)
+  }
+
+  const showSubmenu = (key: string, element: HTMLElement): void => {
+    if (locked || !writable || pending !== null) return
+    cancelClose()
+    const rect = element.getBoundingClientRect()
+    setOpenSubmenu({
+      key,
+      top: rect.top,
+      left: rect.left,
+      right: rect.right,
+    })
+  }
+
   const select = async (
     key: string,
-    next: { provider: string; model: string } | undefined,
+    next: AdvisorSessionSelection | undefined,
   ): Promise<void> => {
     if (!writable || pending !== null) return
     if (
       next === undefined
         ? selection === undefined
-        : selection?.provider === next.provider && selection.model === next.model
+        : selection?.provider === next.provider &&
+          selection.model === next.model &&
+          selection.reasoningEffort === next.reasoningEffort
     ) {
       dismiss()
       return
@@ -297,7 +391,7 @@ export function AdvisorMenuPane({
         : [{
             op: 'set',
             path: ['sessionSelections', sessionId],
-            value: { ...next, reasoningEffort: '' },
+            value: next,
           }]
       const accepted = await form.mutate(ops)
       if (!accepted) {
@@ -357,19 +451,104 @@ export function AdvisorMenuPane({
                 {group.models.map((model) => {
                   const key = `${group.id}\u0000${model.id}`
                   const checked = selection?.provider === group.id && selection.model === model.id
+                  const hasEfforts = model.reasoningEfforts.length > 0
+                  const open = openSubmenu?.key === key
+                  const sameModel = checked
+                  const chosenEffort = sameModel ? selection.reasoningEffort : ''
                   return (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={checked}
-                      className="dsh-advisor-menu-option"
+                    <div
                       key={key}
-                      disabled={locked || !writable || pending !== null}
-                      onClick={() => { void select(key, { provider: group.id, model: model.id }) }}
+                      className="dsh-advisor-menu-model"
+                      onMouseEnter={(event) => {
+                        if (hasEfforts) showSubmenu(key, event.currentTarget)
+                      }}
+                      onMouseLeave={closeSoon}
                     >
-                      <span className="dsh-advisor-menu-option-name">{model.name}</span>
-                      {checked && <CheckIcon />}
-                    </button>
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        aria-haspopup={hasEfforts ? 'menu' : undefined}
+                        aria-expanded={hasEfforts ? open : undefined}
+                        className="dsh-advisor-menu-option"
+                        disabled={locked || !writable || pending !== null}
+                        onFocus={(event) => {
+                          if (hasEfforts) showSubmenu(key, event.currentTarget)
+                        }}
+                        onKeyDown={(event) => {
+                          if (!hasEfforts || event.key !== 'ArrowRight') return
+                          event.preventDefault()
+                          showSubmenu(key, event.currentTarget)
+                          requestAnimationFrame(() => {
+                            submenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+                          })
+                        }}
+                        onClick={() => {
+                          void select(key, {
+                            provider: group.id,
+                            model: model.id,
+                            reasoningEffort: chosenEffort,
+                          })
+                        }}
+                      >
+                        <span className="dsh-advisor-menu-option-name">{model.name}</span>
+                        {checked && <CheckIcon />}
+                      </button>
+                      {hasEfforts && open && openSubmenu !== null && (
+                        <Portal>
+                          <div
+                            ref={submenuRef}
+                            role="menu"
+                            aria-label={`${model.name} ${t('reasoningDepth')}`}
+                            className="dsh-advisor-submenu"
+                            style={submenuPosition(openSubmenu, model.reasoningEfforts.length + 1)}
+                            onMouseEnter={cancelClose}
+                            onMouseLeave={closeSoon}
+                          >
+                            <div className="dsh-advisor-submenu-title">{t('reasoningDepth')}</div>
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={sameModel && selection.reasoningEffort === ''}
+                              className="dsh-advisor-menu-option"
+                              disabled={locked || !writable || pending !== null}
+                              onClick={() => {
+                                void select(`${key}\u0000effort:`, {
+                                  provider: group.id,
+                                  model: model.id,
+                                  reasoningEffort: '',
+                                })
+                              }}
+                            >
+                              <span className="dsh-advisor-menu-option-name">
+                                {t('reasoningEffortPlaceholder')}
+                              </span>
+                              {sameModel && selection.reasoningEffort === '' && <CheckIcon />}
+                            </button>
+                            {model.reasoningEfforts.map(effort => (
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={sameModel && selection.reasoningEffort === effort.id}
+                                className="dsh-advisor-menu-option"
+                                key={effort.id}
+                                disabled={locked || !writable || pending !== null}
+                                onClick={() => {
+                                  void select(`${key}\u0000effort:${effort.id}`, {
+                                    provider: group.id,
+                                    model: model.id,
+                                    reasoningEffort: effort.id,
+                                  })
+                                }}
+                              >
+                                <span className="dsh-advisor-menu-option-name">{effort.name}</span>
+                                {sameModel && selection.reasoningEffort === effort.id && <CheckIcon />}
+                              </button>
+                            ))}
+                          </div>
+                        </Portal>
+                      )}
+                    </div>
                   )
                 })}
               </div>
