@@ -1,0 +1,6 @@
+# dsh-advisor 的 bundle patch：安装 bundle 后插入本插件的 Host 条目。
+# id 同时是设置页面使用的 configForms 命名空间。
+
+- insert:
+    - id: dsh-advisor
+      name: 'dsh-advisor'
