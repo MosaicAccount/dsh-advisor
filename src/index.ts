@@ -11,6 +11,7 @@ import {
   ADVISOR_LIMITS,
   ADVISOR_SETTINGS_NAMESPACE,
   ADVISOR_TOOL_NAME,
+  type AdvisorCall,
   type AdvisorSettings,
   resolveAdvisorSettings,
 } from './shared.js'
@@ -94,9 +95,32 @@ const outputSchema: JsonSchemaNode = {
       enum: ['advice', 'truncated', 'not_configured', 'timeout', 'error'],
     },
     message: { type: 'string' },
+    call: {
+      type: 'object',
+      properties: {
+        provider: { type: 'string' },
+        model: { type: 'string' },
+        reasoningEffort: { type: 'string' },
+        requested: { type: 'boolean' },
+        question: { type: 'string' },
+        answer: { type: 'string' },
+      },
+      required: ['provider', 'model', 'reasoningEffort', 'requested'],
+      additionalProperties: false,
+    },
   },
-  required: ['status', 'message'],
+  required: ['status', 'message', 'call'],
   additionalProperties: false,
+}
+
+/** A result that never reached the advisor model still says which route was targeted. */
+function notCalled(provider = '', model = '', reasoningEffort = ''): AdvisorCall {
+  return {
+    provider: provider.trim(),
+    model: model.trim(),
+    reasoningEffort: reasoningEffort.trim(),
+    requested: false,
+  }
 }
 
 /** Build one tool definition bound to this plugin instance's live config. */
@@ -104,7 +128,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
   return {
     name: ADVISOR_TOOL_NAME,
     description:
-      'Ask an independent advisor model for a second opinion on the current conversation. Use it when stuck, before committing to a risky plan or a large change, when requirements may have been missed, or when the user asks you to consult the advisor. You do not need to call it every turn. The advisor sees only visible text and tool calls/results from the conversation; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
+      'Ask an independent advisor model for a second opinion on the current conversation. Use it when stuck, before committing to a risky plan or a large change, when requirements may have been missed, or when the user asks you to consult the advisor. You do not need to call it every turn. Each call is a fresh one-shot request; earlier advisor conversations are not reused. The advisor sees only visible text and tool calls/results from the conversation; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
     parameters: {
       type: 'object',
       properties: {},
@@ -116,6 +140,10 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         const result = value as { message: string }
         return [{ type: 'text', text: result.message }]
       },
+      /** The card is a projection of the durable result, so replay shows the same consultation. */
+      presentationMeta(_args, value) {
+        return value
+      },
     },
     host: 'independent',
     async execute(_args: unknown, exec: ToolRunContext) {
@@ -124,6 +152,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         return {
           status: 'error',
           message: 'The advisor is only available from an agent session. Continue with your own judgement.',
+          call: notCalled(),
         }
       }
       const settings = readSettings(config, agent.session.id)
@@ -135,6 +164,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         return {
           status: 'error',
           message: `The advisor could not read this session's messages: ${detail}. Continue with your own judgement.`,
+          call: notCalled(settings.provider, settings.model, settings.reasoningEffort),
         }
       }
       return runAdvisor(ctx.llm, {
