@@ -2,7 +2,7 @@ import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { ReactElement } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import {
   ADVISOR_DEFAULTS,
   ADVISOR_LIMITS,
@@ -118,6 +118,165 @@ function parseDraft(
   }
 }
 
+interface ComboboxOption {
+  value: string
+  label: string
+}
+
+interface ComboboxProps {
+  id: string
+  value: string
+  options: readonly ComboboxOption[]
+  placeholder: string
+  disabled: boolean
+  emptyText: string
+  describedBy?: string
+  onChange: (value: string) => void
+}
+
+/**
+ * Editable dropdown for catalog values. Opening always shows the full list
+ * (never filtered by the current value); typing narrows it.
+ */
+function Combobox({
+  id, value, options, placeholder, disabled, emptyText, describedBy, onChange,
+}: ComboboxProps): ReactElement {
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [active, setActive] = useState(-1)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const listId = `${id}-list`
+  const query = filter.trim().toLowerCase()
+  const visible = query === ''
+    ? options
+    : options.filter(option =>
+        option.value.toLowerCase().includes(query) || option.label.toLowerCase().includes(query))
+  const activeOption = active >= 0 ? visible[active] : undefined
+
+  useEffect(() => {
+    if (!open || active < 0) return
+    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, active])
+
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+
+  const openList = (): void => {
+    if (disabled) return
+    setOpen(true)
+    setFilter('')
+    setActive(-1)
+  }
+
+  const pick = (option: ComboboxOption): void => {
+    onChange(option.value)
+    setOpen(false)
+    setFilter('')
+    setActive(-1)
+  }
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      if (!open) {
+        if (disabled) return
+        openList()
+        if (options.length > 0) setActive(step > 0 ? 0 : options.length - 1)
+        return
+      }
+      if (visible.length === 0) return
+      setActive((current) => {
+        if (current < 0) return step > 0 ? 0 : visible.length - 1
+        return (current + step + visible.length) % visible.length
+      })
+    } else if (event.key === 'Enter') {
+      if (open && activeOption !== undefined) {
+        event.preventDefault()
+        pick(activeOption)
+      }
+    } else if (event.key === 'Escape') {
+      if (open) {
+        event.preventDefault()
+        setOpen(false)
+      }
+    } else if (event.key === 'Tab') {
+      setOpen(false)
+    }
+  }
+
+  return (
+    <div className="dsh-advisor-combobox">
+      <input
+        className="dsh-advisor-input dsh-advisor-combobox-input"
+        id={id}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={activeOption === undefined ? undefined : `${listId}-${active}`}
+        aria-describedby={describedBy}
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        spellCheck={false}
+        autoComplete="off"
+        onClick={() => { if (!open) openList() }}
+        onKeyDown={onKeyDown}
+        onBlur={() => { setOpen(false); setActive(-1) }}
+        onChange={(event) => {
+          onChange(event.target.value)
+          setOpen(true)
+          setFilter(event.target.value)
+          setActive(-1)
+        }}
+      />
+      {open && (
+        <ul
+          className="dsh-advisor-combobox-list"
+          id={listId}
+          role="listbox"
+          ref={listRef}
+          onMouseDown={(event) => { event.preventDefault() }}
+        >
+          {visible.length === 0 && (
+            <li className="dsh-advisor-combobox-empty">{emptyText}</li>
+          )}
+          {visible.map((option, index) => (
+            <li
+              key={option.value}
+              id={`${listId}-${index}`}
+              data-index={index}
+              data-active={index === active ? 'true' : undefined}
+              role="option"
+              aria-selected={option.value === value}
+              className="dsh-advisor-combobox-option"
+              onClick={() => { pick(option) }}
+            >
+              <span className="dsh-advisor-combobox-option-value">{option.value}</span>
+              {option.label !== option.value && (
+                <span className="dsh-advisor-combobox-option-label">{option.label}</span>
+              )}
+              {option.value === value && (
+                <svg className="dsh-advisor-combobox-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M3.5 8.5L6.5 11.5L12.5 4.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 const styles = `
 .dsh-advisor {
   display: flex;
@@ -225,16 +384,86 @@ const styles = `
   opacity: 0.6;
   cursor: default;
 }
-select.dsh-advisor-input {
-  appearance: none;
-  max-width: 240px;
+.dsh-advisor-combobox {
+  position: relative;
+  min-width: 0;
+}
+.dsh-advisor-combobox-input {
   padding-right: 32px;
   /* Match the settings inputs' inset chevron instead of the browser's arrow. */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 12px 12px;
+}
+.dsh-advisor-combobox-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: var(--dsw-radius-lg, var(--dsw-radius-xl, 12px));
+  /* Same material as the app's menus. */
+  background: var(--dsw-specific-menu, var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-1)));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+.dsh-advisor-combobox-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
   cursor: pointer;
+}
+.dsh-advisor-combobox-option[data-active='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+@media (hover: hover) {
+  .dsh-advisor-combobox-option:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.dsh-advisor-combobox-option-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsh-advisor-combobox-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: end;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-advisor-combobox-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-state-business-primary);
+}
+.dsh-advisor-combobox-empty {
+  padding: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 .dsh-advisor-hint,
 .dsh-advisor-feedback,
@@ -375,11 +604,8 @@ export function AdvisorFooter(props: AdvisorFooterProps): ReactElement {
   const ids = {
     title: `${id}-title`,
     provider: `${id}-provider`,
-    providerList: `${id}-provider-list`,
     model: `${id}-model`,
-    modelList: `${id}-model-list`,
     reasoning: `${id}-reasoning`,
-    reasoningList: `${id}-reasoning-list`,
     reasoningHint: `${id}-reasoning-hint`,
     maxTokens: `${id}-max-tokens`,
     maxTokensHint: `${id}-max-tokens-hint`,
@@ -481,45 +707,31 @@ export function AdvisorFooter(props: AdvisorFooterProps): ReactElement {
 
             <div className="dsh-advisor-fields">
               <div className="dsh-advisor-grid">
-                <label className="dsh-advisor-field">
-                  <span className="dsh-advisor-label">{t('provider')}</span>
-                  <input
-                    className="dsh-advisor-input"
+                <div className="dsh-advisor-field">
+                  <label className="dsh-advisor-label" htmlFor={ids.provider}>{t('provider')}</label>
+                  <Combobox
                     id={ids.provider}
-                    list={ids.providerList}
                     value={effective.provider}
-                    onChange={(event) => { change('provider', event.target.value) }}
+                    options={groups.map(item => ({ value: item.id, label: item.name }))}
                     placeholder={t('providerPlaceholder')}
                     disabled={!writable || busy}
-                    spellCheck={false}
-                    autoComplete="off"
+                    emptyText={t(groups.length === 0 ? 'noOptions' : 'noMatches')}
+                    onChange={(value) => { change('provider', value) }}
                   />
-                  <datalist id={ids.providerList}>
-                    {groups.map(item => (
-                      <option key={item.id} value={item.id} label={item.name} />
-                    ))}
-                  </datalist>
-                </label>
+                </div>
 
-                <label className="dsh-advisor-field">
-                  <span className="dsh-advisor-label">{t('model')}</span>
-                  <input
-                    className="dsh-advisor-input"
+                <div className="dsh-advisor-field">
+                  <label className="dsh-advisor-label" htmlFor={ids.model}>{t('model')}</label>
+                  <Combobox
                     id={ids.model}
-                    list={ids.modelList}
                     value={effective.model}
-                    onChange={(event) => { change('model', event.target.value) }}
+                    options={models.map(item => ({ value: item.id, label: item.name }))}
                     placeholder={t('modelPlaceholder')}
                     disabled={!writable || busy}
-                    spellCheck={false}
-                    autoComplete="off"
+                    emptyText={t(models.length === 0 ? 'noOptions' : 'noMatches')}
+                    onChange={(value) => { change('model', value) }}
                   />
-                  <datalist id={ids.modelList}>
-                    {models.map(item => (
-                      <option key={item.id} value={item.id} label={item.name} />
-                    ))}
-                  </datalist>
-                </label>
+                </div>
               </div>
 
               {catalog.status === 'loading' && (
@@ -537,27 +749,20 @@ export function AdvisorFooter(props: AdvisorFooterProps): ReactElement {
                 <p className="dsh-advisor-hint">{t('catalogNote')}</p>
               )}
 
-              <label className="dsh-advisor-field">
-                <span className="dsh-advisor-label">{t('reasoningEffort')}</span>
-                <input
-                  className="dsh-advisor-input"
+              <div className="dsh-advisor-field">
+                <label className="dsh-advisor-label" htmlFor={ids.reasoning}>{t('reasoningEffort')}</label>
+                <Combobox
                   id={ids.reasoning}
-                  list={ids.reasoningList}
-                  aria-describedby={ids.reasoningHint}
                   value={effective.reasoningEffort}
-                  onChange={(event) => { change('reasoningEffort', event.target.value) }}
+                  options={reasoningEfforts.map(item => ({ value: item.id, label: item.name }))}
                   placeholder={t('reasoningEffortPlaceholder')}
                   disabled={!writable || busy}
-                  spellCheck={false}
-                  autoComplete="off"
+                  emptyText={t(reasoningEfforts.length === 0 ? 'noOptions' : 'noMatches')}
+                  describedBy={ids.reasoningHint}
+                  onChange={(value) => { change('reasoningEffort', value) }}
                 />
-                <datalist id={ids.reasoningList}>
-                  {reasoningEfforts.map(item => (
-                    <option key={item.id} value={item.id} label={item.name} />
-                  ))}
-                </datalist>
                 <span className="dsh-advisor-hint" id={ids.reasoningHint}>{t('reasoningEffortHint')}</span>
-              </label>
+              </div>
 
               <div className="dsh-advisor-grid">
                 <label className="dsh-advisor-field">
