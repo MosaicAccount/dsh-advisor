@@ -1,0 +1,157 @@
+/** Host entry: expose the advisor tool and read its live settings. */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
+import type { Message } from '@deepseek-ai/dsh-llm'
+import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import z from '@deepseek-ai/schemastery'
+import { runAdvisor } from './advisor.js'
+import {
+  ADVISOR_DEFAULTS,
+  ADVISOR_LIMITS,
+  ADVISOR_SETTINGS_NAMESPACE,
+  ADVISOR_TOOL_NAME,
+  type AdvisorSettings,
+  resolveAdvisorSettings,
+} from './shared.js'
+
+export const name = ADVISOR_SETTINGS_NAMESPACE
+export const inject = ['llm', 'tools'] as const
+
+/** Volatile fields can be changed in the Models settings page without restarting the plugin. */
+export const Config = z.object({
+  provider: z
+    .string()
+    .default(ADVISOR_DEFAULTS.provider)
+    .description('Provider route id of the advisor model. Empty disables the advisor.')
+    .volatile(),
+  model: z
+    .string()
+    .default(ADVISOR_DEFAULTS.model)
+    .description('Model id of the advisor. Empty disables the advisor.')
+    .volatile(),
+  reasoningEffort: z
+    .string()
+    .default(ADVISOR_DEFAULTS.reasoningEffort)
+    .description('Optional provider-specific reasoning effort id. Empty uses the route default.')
+    .volatile(),
+  maxTokens: z
+    .number()
+    .step(1)
+    .min(ADVISOR_LIMITS.maxTokens.min)
+    .max(ADVISOR_LIMITS.maxTokens.max)
+    .default(ADVISOR_DEFAULTS.maxTokens)
+    .description('Maximum tokens the advisor may write.')
+    .volatile(),
+  timeoutSeconds: z
+    .number()
+    .step(1)
+    .min(ADVISOR_LIMITS.timeoutSeconds.min)
+    .max(ADVISOR_LIMITS.timeoutSeconds.max)
+    .default(ADVISOR_DEFAULTS.timeoutSeconds)
+    .description('Time limit for one advisor consultation, in seconds.')
+    .volatile(),
+  sessionSelections: z
+    .dict(z.object({
+      provider: z.string().default(''),
+      model: z.string().default(''),
+      reasoningEffort: z.string().default(''),
+    }))
+    .default({})
+    .description('Advisor model overrides for individual conversations, keyed by session id.')
+    .volatile(),
+})
+
+type ConfigValue = Schemastery.TypeT<typeof Config>
+
+/** Snapshot the live config for one tool call. */
+function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings {
+  const clamp = (value: number, min: number, max: number): number =>
+    Math.min(max, Math.max(min, Math.floor(Number.isFinite(value) ? value : min)))
+  return resolveAdvisorSettings({
+    provider: config.provider.get() ?? '',
+    model: config.model.get() ?? '',
+    reasoningEffort: config.reasoningEffort.get() ?? '',
+    maxTokens: clamp(
+      config.maxTokens.get() ?? ADVISOR_DEFAULTS.maxTokens,
+      ADVISOR_LIMITS.maxTokens.min,
+      ADVISOR_LIMITS.maxTokens.max,
+    ),
+    timeoutSeconds: clamp(
+      config.timeoutSeconds.get() ?? ADVISOR_DEFAULTS.timeoutSeconds,
+      ADVISOR_LIMITS.timeoutSeconds.min,
+      ADVISOR_LIMITS.timeoutSeconds.max,
+    ),
+    sessionSelections: config.sessionSelections.get() ?? {},
+  }, sessionId)
+}
+
+const outputSchema: JsonSchemaNode = {
+  type: 'object',
+  properties: {
+    status: {
+      type: 'string',
+      enum: ['advice', 'truncated', 'not_configured', 'timeout', 'error'],
+    },
+    message: { type: 'string' },
+  },
+  required: ['status', 'message'],
+  additionalProperties: false,
+}
+
+/** Build one tool definition bound to this plugin instance's live config. */
+function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
+  return {
+    name: ADVISOR_TOOL_NAME,
+    description:
+      'Ask an independent advisor model for a second opinion on the current conversation. Use it when stuck, before committing to a risky plan or a large change, when requirements may have been missed, or when the user asks you to consult the advisor. You do not need to call it every turn. The advisor sees only visible text and tool calls/results from the conversation; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    output: {
+      schema: outputSchema,
+      render(_args: unknown, value) {
+        const result = value as { message: string }
+        return [{ type: 'text', text: result.message }]
+      },
+    },
+    host: 'independent',
+    async execute(_args: unknown, exec: ToolRunContext) {
+      const agent = exec.agent
+      if (agent === undefined) {
+        return {
+          status: 'error',
+          message: 'The advisor is only available from an agent session. Continue with your own judgement.',
+        }
+      }
+      const settings = readSettings(config, agent.session.id)
+      let messages: Message[]
+      try {
+        messages = agent.session.deriveMessages()
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        return {
+          status: 'error',
+          message: `The advisor could not read this session's messages: ${detail}. Continue with your own judgement.`,
+        }
+      }
+      return runAdvisor(ctx.llm, {
+        provider: settings.provider,
+        model: settings.model,
+        reasoningEffort: settings.reasoningEffort,
+        maxTokens: settings.maxTokens,
+        timeoutMs: settings.timeoutSeconds * 1000,
+        signal: exec.signal,
+        messages,
+      })
+    },
+  }
+}
+
+/** Install the advisor tool for as long as this plugin is active. */
+export function apply(ctx: Context, config: ConfigValue): void {
+  const tool = createAdvisorTool(ctx, config)
+  ctx.effect(() => ctx.tools.register(tool), 'dsh-advisor: register the advisor tool')
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Advisor model",
+    "description": "Ask a separately configured second model for advice, then continue the task."
+  }
+}
