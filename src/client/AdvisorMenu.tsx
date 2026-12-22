@@ -395,12 +395,15 @@ export function AdvisorMenuPane({
             path: ['sessionSelections', sessionId],
             value: next,
           }]
-      const accepted = await form.mutate(ops)
+      const saving = form.mutate(ops)
+      // Saving invalidates settings-derived model data globally. Close the picker
+      // now instead of leaving it frozen open for the network round-trip.
+      dismiss()
+      const accepted = await saving
       if (!accepted) {
         reportFailure(t('rejected'))
         return
       }
-      dismiss()
     } catch (error) {
       reportFailure(t('saveError', { error: errorText(error) }))
     } finally {
