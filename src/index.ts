@@ -3,6 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { Message } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { JsonSchemaNode, ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { runAdvisor } from './advisor.js'
@@ -65,6 +66,15 @@ export const Config = z.object({
 
 type ConfigValue = Schemastery.TypeT<typeof Config>
 
+/** When to ask the advisor and how to treat its answer; injected while the tool is reachable. */
+export const ADVISOR_USAGE_GUIDANCE = `Advisor tool: ask the independent advisor model for a second opinion at these moments:
+1. You finished exploring and are about to write the real answer, propose a plan, or start a large change.
+2. You keep failing at the same problem and are about to abandon the current approach.
+3. You suspect the goal, the user's constraints, or your result no longer line up.
+4. You believe the work is done and are about to send the final reply.
+Also ask when the user asks you to consult the advisor.
+For visual work, look at the latest rendered result before asking. The advisor reads text only and cannot see images. Read the advice seriously; if it conflicts with evidence you have, say what conflicts and ask once more instead of ignoring it silently. Skip the advisor for short, low-risk questions.`
+
 /** Snapshot the live config for one tool call. */
 function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings {
   const clamp = (value: number, min: number, max: number): number =>
@@ -85,6 +95,17 @@ function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings 
     ),
     sessionSelections: config.sessionSelections.get() ?? {},
   }, sessionId)
+}
+
+/** Usage guidance for a conversation that can actually reach the advisor; empty text withdraws it. */
+export function advisorUsageGuidance(
+  config: ConfigValue,
+  sessionId: string | undefined,
+  toolVisible: boolean,
+): string {
+  if (sessionId === undefined || !toolVisible) return ''
+  const settings = readSettings(config, sessionId)
+  return settings.provider === '' || settings.model === '' ? '' : ADVISOR_USAGE_GUIDANCE
 }
 
 const outputSchema: JsonSchemaNode = {
@@ -128,7 +149,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
   return {
     name: ADVISOR_TOOL_NAME,
     description:
-      'Ask an independent advisor model for a second opinion on the current conversation. Use it when stuck, before committing to a risky plan or a large change, when requirements may have been missed, or when the user asks you to consult the advisor. You do not need to call it every turn. Each call is a fresh one-shot request; earlier advisor conversations are not reused. The advisor sees only visible text and tool calls/results from the conversation; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
+      'Ask an independent advisor model for a second opinion on the current conversation. Each call is a fresh one-shot request; earlier advisor conversations are not reused. The advisor sees a snapshot of the current system prompt and the visible conversation text and tool calls/results; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
     parameters: {
       type: 'object',
       properties: {},
@@ -184,4 +205,23 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
 export function apply(ctx: Context, config: ConfigValue): void {
   const tool = createAdvisorTool(ctx, config)
   ctx.effect(() => ctx.tools.register(tool), 'dsh-advisor: register the advisor tool')
+  // Optional service: without it the tool still works, only the system-level guidance is missing.
+  ctx.inject(['systemPrompt'], (child) => {
+    child.effect(
+      () => child.systemPrompt.section({
+        name: 'dsh-advisor:usage',
+        order: 4000,
+        text: (context) => {
+          let toolVisible = false
+          try {
+            toolVisible = child.tools.get(ADVISOR_TOOL_NAME, context.scope) !== undefined
+          } catch {
+            // An unavailable tool registry means the advisor cannot be reached.
+          }
+          return advisorUsageGuidance(config, context.session?.id, toolVisible)
+        },
+      }),
+      'dsh-advisor: register the advisor usage guidance',
+    )
+  })
 }

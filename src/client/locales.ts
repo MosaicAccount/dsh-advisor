@@ -4,7 +4,7 @@
 export const en = {
   title: 'Advisor model',
   description:
-    'A second model the main agent can ask for advice. The advisor sees the visible conversation text, not images or the main model\'s reasoning; the main model still makes the final call.',
+    'A second model the main agent can ask for advice. The advisor receives a snapshot of the current system prompt and the visible conversation text, not images or the main model\'s reasoning; the main model still makes the final call.',
   menuTitle: 'Advisor',
   menuDefault: 'Default',
   menuChooseAdvisor: 'Choose advisor',
@@ -52,12 +52,14 @@ export const en = {
   cardStatusNotConfigured: 'Advisor not configured',
   cardStatusTimeout: 'Request timed out',
   cardStatusError: 'Call failed',
+  cardSnapshot: 'Includes main system prompt',
+  cardNoSnapshot: 'No main system prompt',
   cardModel: 'Advisor model',
   cardQuestion: 'Question sent to the advisor',
   cardAnswer: 'Advisor answer',
   cardNoAnswer: 'The advisor returned no answer.',
   cardNoModel: 'No model configured',
-  cardIndependent: 'Each call is a fresh one-shot request built from the current conversation; the advisor has no conversation history of its own.',
+  cardIndependent: 'Each call is a fresh one-shot request built from a snapshot of the current system prompt and conversation; the advisor has no conversation history of its own.',
   cardLegacy: 'This record has no call details.',
   cardDetails: 'Result details',
 } as const
@@ -69,7 +71,7 @@ export type AdvisorLocaleKey = keyof typeof en
 export const zh: Record<AdvisorLocaleKey, string> = {
   title: '顾问模型',
   description:
-    '主 Agent 可以在需要时咨询的第二个模型。顾问只能看到当前可见的对话文本，看不到图片和主模型的推理过程；最终仍由主模型做决定。',
+    '主 Agent 可以在需要时咨询的第二个模型。顾问会收到当前系统提示词的快照和可见对话文本，看不到图片和主模型的推理过程；最终仍由主模型做决定。',
   menuTitle: '顾问',
   menuDefault: '默认',
   menuChooseAdvisor: '选择顾问',
@@ -117,12 +119,14 @@ export const zh: Record<AdvisorLocaleKey, string> = {
   cardStatusNotConfigured: '未配置顾问模型',
   cardStatusTimeout: '请求超时',
   cardStatusError: '调用失败',
+  cardSnapshot: '已附带主模型系统提示词',
+  cardNoSnapshot: '未附带主模型系统提示词',
   cardModel: '顾问模型',
   cardQuestion: '发送给顾问的询问',
   cardAnswer: '顾问回答',
   cardNoAnswer: '顾问没有返回回答。',
   cardNoModel: '未配置模型',
-  cardIndependent: '每次调用都会从当前会话重新整理输入并单独请求；顾问没有自己的会话历史。',
+  cardIndependent: '每次调用都会用当前系统提示词和会话的快照重新构建请求；顾问没有自己的会话历史。',
   cardLegacy: '这条记录没有调用详情。',
   cardDetails: '结果详情',
 }
