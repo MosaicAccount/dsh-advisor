@@ -510,6 +510,10 @@ export function AdvisorMenuPane({
                             aria-label={`${model.name} ${t('reasoningDepth')}`}
                             className="dsh-advisor-submenu"
                             style={submenuPosition(openSubmenu, model.reasoningEfforts.length + 1)}
+                            // The submenu is portaled outside the model menu; keep its
+                            // clicks from tripping the parent menu's outside-close listener.
+                            onPointerDown={(event) => { event.stopPropagation() }}
+                            onMouseDown={(event) => { event.stopPropagation() }}
                             onMouseEnter={cancelClose}
                             onMouseLeave={closeSoon}
                           >
