@@ -2,7 +2,7 @@
 
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import { ADVISOR_STATUSES, type AdvisorCall, type AdvisorStatus } from '../shared.js'
+import { ADVISOR_SNAPSHOT_HEADING, ADVISOR_STATUSES, type AdvisorCall, type AdvisorStatus } from '../shared.js'
 
 type AdvisorCallCardProps = ToolCallViewProps & PropsLocale<'dsh-advisor'>
 
@@ -140,6 +140,7 @@ export function AdvisorCallCard({ phase, block, useDisclosure, t }: AdvisorCallC
   const target = [call.provider, call.model].filter(part => part !== '').join(' / ')
   const targetText = target === '' ? t('cardNoModel') : target
   const answer = call.answer?.trim() ?? ''
+  const hasSnapshot = call.question?.includes(ADVISOR_SNAPSHOT_HEADING) ?? false
   const summary = call.requested && answer !== '' ? preview(answer) : statusLabel(status, t)
   const showDetails = status !== 'advice' && status !== 'truncated'
 
@@ -163,6 +164,7 @@ export function AdvisorCallCard({ phase, block, useDisclosure, t }: AdvisorCallC
         <div className="dsh-advisor-call-body">
           <div className="dsh-advisor-call-meta">
             <span className="dsh-advisor-call-status" data-status={status}>{statusLabel(status, t)}</span>
+            <span className="dsh-advisor-call-status">{t(hasSnapshot ? 'cardSnapshot' : 'cardNoSnapshot')}</span>
             <span className="dsh-advisor-call-route">
               <span className="dsh-advisor-call-route-label">{t('cardModel')}</span>
               <code className="dsh-advisor-call-code">{targetText}</code>
