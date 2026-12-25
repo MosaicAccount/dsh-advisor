@@ -6,6 +6,13 @@ export const ADVISOR_SETTINGS_NAMESPACE = 'dsh-advisor'
 /** Name of the model-facing tool. */
 export const ADVISOR_TOOL_NAME = 'advisor'
 
+/** Heading of a snapshot of the main agent's current system prompt. */
+export const ADVISOR_SNAPSHOT_HEADING = '[Main agent system prompt]'
+
+/** Marker shown when the current system prompt cannot be reconstructed. */
+export const ADVISOR_SNAPSHOT_UNAVAILABLE =
+  '[Main agent system prompt omitted: it could not be reconstructed at this point]'
+
 /** One advisor model selected for a single conversation. */
 export interface AdvisorSessionSelection {
   /** Provider route id. */

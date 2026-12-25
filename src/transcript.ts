@@ -1,6 +1,7 @@
 /** Render the conversation into the bounded, text-only transcript an advisor reads. */
 
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
+import { ADVISOR_SNAPSHOT_HEADING, ADVISOR_SNAPSHOT_UNAVAILABLE } from './shared.js'
 
 /** Result of fitting a conversation into a character budget. */
 export interface AdvisorTranscript {
@@ -20,6 +21,18 @@ export interface TranscriptOptions {
   maxChars: number
   /** Maximum characters taken from one message before assembling the transcript. */
   maxEntryChars?: number
+}
+
+/** Limits for formatting the main agent's current system prompt into the transcript. */
+export interface SystemSnapshotOptions {
+  /** Maximum characters in the returned snapshot. */
+  maxChars: number
+}
+
+interface FoldedSection {
+  name: string
+  order: number
+  text: string
 }
 
 interface Entry {
@@ -237,6 +250,69 @@ export function buildTranscript(messages: readonly Message[], options: Transcrip
     omitted: clipped.length - includedCount,
     truncated: true,
   }
+}
+
+/**
+ * Fold the session's incremental system-prompt snapshots into the prompt in
+ * force now: active sections overwrite by name, retirements delete, and a
+ * reset starts over. Replaced or retired notices are not instructions.
+ */
+export function buildSystemSnapshot(
+  messages: readonly Message[],
+  options: SystemSnapshotOptions,
+): string {
+  const maxChars = Math.max(1, Math.floor(options.maxChars))
+  const sections = new Map<string, FoldedSection>()
+  let sawSystem = false
+  let available = true
+
+  for (const message of messages) {
+    if (message.role !== 'system') continue
+    sawSystem = true
+    const source = message.source as {
+      kind?: unknown
+      reset?: unknown
+      sections?: readonly {
+        name: string
+        state: 'active' | 'retired'
+        order?: number
+        contentIndex?: number
+      }[]
+    } | undefined
+    if (source?.kind !== 'system-prompt' || source.sections === undefined) {
+      sections.clear()
+      available = false
+      continue
+    }
+    if (source.reset === true) {
+      sections.clear()
+      available = true
+    }
+    if (!available) continue
+    for (const section of source.sections) {
+      if (section.state === 'retired') {
+        sections.delete(section.name)
+        continue
+      }
+      const block = section.contentIndex === undefined
+        ? undefined
+        : message.content[section.contentIndex]
+      if (block?.type !== 'text' || typeof section.order !== 'number') continue
+      sections.set(section.name, {
+        name: section.name,
+        order: section.order,
+        text: block.text.trim(),
+      })
+    }
+  }
+
+  if (!sawSystem || !available) return clip(ADVISOR_SNAPSHOT_UNAVAILABLE, maxChars)
+  const parts = [...sections.values()]
+    .filter(section => section.text.length > 0)
+    .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map(section => section.text)
+  if (parts.length === 0) return ''
+  return clip(`${ADVISOR_SNAPSHOT_HEADING}\n${parts.join('\n\n')}`, maxChars)
 }
 
 /** Convert a model context window into a conservative transcript character budget. */

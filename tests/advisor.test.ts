@@ -8,6 +8,8 @@ import type {
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { ADVISOR_SYSTEM_PROMPT, runAdvisor, type AdvisorRunOptions } from '../src/advisor.js'
+import { ADVISOR_SNAPSHOT_HEADING } from '../src/shared.js'
+import { transcriptBudgetChars } from '../src/transcript.js'
 
 interface Capture {
   config?: LlmCallConfig
@@ -15,13 +17,18 @@ interface Capture {
   request?: GenerateOptions
 }
 
-function makeLlm(stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>, capture: Capture): Pick<LlmRuntime, 'prepareCall'> {
+function makeLlm(
+  stream: (options: GenerateOptions) => AsyncIterable<StreamChunk>,
+  capture: Capture,
+  contextWindow?: number,
+): Pick<LlmRuntime, 'prepareCall'> {
   return {
     async prepareCall(config, signal) {
       capture.config = config
       capture.prepareSignal = signal
       const prepared = {
         config,
+        ...(contextWindow === undefined ? {} : { context: { contextWindow } }),
         async *stream(options: GenerateOptions) {
           capture.request = options
           yield* stream(options)
@@ -34,6 +41,15 @@ function makeLlm(stream: (options: GenerateOptions) => AsyncIterable<StreamChunk
 
 function conversation(): Message[] {
   return [
+    {
+      id: 's1',
+      role: 'system',
+      source: {
+        kind: 'system-prompt',
+        sections: [{ name: 'base', state: 'active', order: 0, contentIndex: 0 }],
+      },
+      content: [{ type: 'text', text: 'Follow the repository rules.' }],
+    },
     { id: 'u1', role: 'user', source: 'user', content: [{ type: 'text', text: 'Fix the parser bug.' }] },
   ] as unknown as Message[]
 }
@@ -78,7 +94,7 @@ describe('runAdvisor', () => {
     })
   })
 
-  it('sends only the advisor system prompt and the bounded transcript', async () => {
+  it('sends the advisor system prompt and a system-prompt snapshot with the transcript', async () => {
     const capture: Capture = {}
     const llm = makeLlm(async function* () {
       yield { type: 'text-delta', index: 0, text: 'Look at ' }
@@ -108,7 +124,46 @@ describe('runAdvisor', () => {
     const sent = capture.request?.messages[0]?.content[0]
     expect(sent?.type).toBe('text')
     expect(sent?.type === 'text' ? sent.text : '').toContain('Fix the parser bug.')
+    expect(sent?.type === 'text' ? sent.text : '').toContain(ADVISOR_SNAPSHOT_HEADING)
+    expect(sent?.type === 'text' ? sent.text : '').toContain('Follow the repository rules.')
     expect(result.call.question).toBe(sent?.type === 'text' ? sent.text : undefined)
+    expect(capture.request?.tools).toBeUndefined()
+  })
+
+  it('shares one character budget between the snapshot and the transcript', async () => {
+    const capture: Capture = {}
+    const llm = makeLlm(async function* () {
+      yield { type: 'text-delta', index: 0, text: 'ok' }
+      yield stop()
+    }, capture, 4_000)
+    const messages = [
+      {
+        id: 's1',
+        role: 'system',
+        source: {
+          kind: 'system-prompt',
+          sections: [{ name: 'base', state: 'active', order: 0, contentIndex: 0 }],
+        },
+        content: [{ type: 'text', text: `RULES ${'r'.repeat(5_000)}` }],
+      },
+      { id: 'u1', role: 'user', content: [{ type: 'text', text: `FIRST ${'a'.repeat(500)}` }] },
+      ...Array.from({ length: 8 }, (_, index) => ({
+        id: `m${index}`,
+        role: index % 2 === 0 ? 'assistant' : 'user',
+        content: [{ type: 'text', text: `message-${index} ${'b'.repeat(400)}` }],
+      })),
+      { id: 'last', role: 'assistant', content: [{ type: 'text', text: 'LATEST TAIL' }] },
+    ] as unknown as Message[]
+
+    const result = await runAdvisor(llm, options({ messages }))
+    const sent = capture.request?.messages[0]?.content[0]
+    const text = sent?.type === 'text' ? sent.text : ''
+
+    expect(text.length).toBeLessThanOrEqual(transcriptBudgetChars(4_000, 1024))
+    expect(text).toContain('LATEST TAIL')
+    expect(text).toContain('characters omitted from the end of this message')
+    expect(text).toContain('earlier message')
+    expect(result.call.question).toBe(text)
     expect(capture.request?.tools).toBeUndefined()
   })
 

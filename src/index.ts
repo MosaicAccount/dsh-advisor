@@ -149,7 +149,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
   return {
     name: ADVISOR_TOOL_NAME,
     description:
-      'Ask an independent advisor model for a second opinion on the current conversation. Each call is a fresh one-shot request; earlier advisor conversations are not reused. The advisor sees only visible text and tool calls/results from the conversation; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
+      'Ask an independent advisor model for a second opinion on the current conversation. Each call is a fresh one-shot request; earlier advisor conversations are not reused. The advisor sees a snapshot of the current system prompt and the visible conversation text and tool calls/results; it does not see images, file bytes, or your reasoning, and it cannot run tools. It returns review advice, not an answer to send to the user. You remain responsible for the work and should continue after reading its advice. Do not paste the conversation into the call.',
     parameters: {
       type: 'object',
       properties: {},
