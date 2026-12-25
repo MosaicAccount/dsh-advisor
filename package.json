@@ -1,6 +1,6 @@
 {
   "name": "@mosaicaccount/dsh-advisor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A configurable advisor model for DeepSeek Harness: the main model can ask a second model for help and then continue the task.",
   "license": "MIT",
   "type": "module",
