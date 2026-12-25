@@ -319,9 +319,8 @@ export function AdvisorMenuEntry({
 
 /** Inline list for picking the advisor model used only by this session. */
 export function AdvisorMenuPane({
-  t, sessionId, locked, dismiss, reportFailure, form, loadCatalog, useDocumentPortal,
+  t, sessionId, locked, dismiss, reportFailure, form, loadCatalog,
 }: AdvisorMenuPaneProps) {
-  const Portal = useDocumentPortal()
   const snapshot = useFormSnapshot(form)
   const { catalog, retry } = useCatalog(loadCatalog)
   const [pending, setPending] = useState<string | null>(null)
@@ -503,20 +502,17 @@ export function AdvisorMenuPane({
                         {checked && <CheckIcon />}
                       </button>
                       {hasEfforts && open && openSubmenu !== null && (
-                        <Portal>
-                          <div
-                            ref={submenuRef}
-                            role="menu"
-                            aria-label={`${model.name} ${t('reasoningDepth')}`}
-                            className="dsh-advisor-submenu"
-                            style={submenuPosition(openSubmenu, model.reasoningEfforts.length + 1)}
-                            // The submenu is portaled outside the model menu; keep its
-                            // clicks from tripping the parent menu's outside-close listener.
-                            onPointerDown={(event) => { event.stopPropagation() }}
-                            onMouseDown={(event) => { event.stopPropagation() }}
-                            onMouseEnter={cancelClose}
-                            onMouseLeave={closeSoon}
-                          >
+                        <div
+                          ref={submenuRef}
+                          role="menu"
+                          aria-label={`${model.name} ${t('reasoningDepth')}`}
+                          className="dsh-advisor-submenu"
+                          style={submenuPosition(openSubmenu, model.reasoningEfforts.length + 1)}
+                          // Keep the submenu inside the model menu so the parent's
+                          // outside-pointer and blur checks treat it as part of the menu.
+                          onMouseEnter={cancelClose}
+                          onMouseLeave={closeSoon}
+                        >
                             <div className="dsh-advisor-submenu-title">{t('reasoningDepth')}</div>
                             <button
                               type="button"
@@ -557,8 +553,7 @@ export function AdvisorMenuPane({
                                 {sameModel && selection.reasoningEffort === effort.id && <CheckIcon />}
                               </button>
                             ))}
-                          </div>
-                        </Portal>
+                        </div>
                       )}
                     </div>
                   )
