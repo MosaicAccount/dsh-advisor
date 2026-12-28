@@ -2,10 +2,7 @@
 
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
 import {
-  ADVISOR_CONTEXT_SAFETY_TOKENS,
-  ADVISOR_FALLBACK_CONTEXT_WINDOW,
   ADVISOR_MAX_ENTRY_TOKENS,
-  ADVISOR_MAX_INPUT_TOKENS,
   estimateAdvisorTokens,
 } from './tokens.js'
 import { ADVISOR_SNAPSHOT_HEADING, ADVISOR_SNAPSHOT_UNAVAILABLE } from './shared.js'
@@ -350,13 +347,4 @@ export function buildSystemSnapshot(
     .map(section => section.text)
   if (parts.length === 0) return ''
   return clip(`${ADVISOR_SNAPSHOT_HEADING}\n${parts.join('\n\n')}`, maxTokens)
-}
-
-/** Convert a model context window into a conservative transcript token budget. */
-export function transcriptBudgetTokens(contextWindow: number | undefined, outputTokens: number): number {
-  const window = contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0
-    ? Math.floor(contextWindow)
-    : ADVISOR_FALLBACK_CONTEXT_WINDOW
-  const available = window - Math.max(0, Math.floor(outputTokens)) - ADVISOR_CONTEXT_SAFETY_TOKENS
-  return Math.max(1, Math.min(ADVISOR_MAX_INPUT_TOKENS, available))
 }

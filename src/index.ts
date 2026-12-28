@@ -200,7 +200,6 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         provider: settings.provider,
         model: settings.model,
         reasoningEffort: settings.reasoningEffort,
-        maxTokens: settings.maxTokens,
         timeoutMs: settings.timeoutSeconds * 1000,
         signal: exec.signal,
         messages,
