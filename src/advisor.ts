@@ -10,7 +10,13 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { AdvisorCall, AdvisorResult } from './shared.js'
-import { buildSystemSnapshot, buildTranscript, transcriptBudgetChars } from './transcript.js'
+import { buildSystemSnapshot, buildTranscript } from './transcript.js'
+import {
+  ADVISOR_REQUEST_FRAME_TOKENS,
+  estimateAdvisorTokens,
+  resolveAdvisorBudget,
+  resolveAdvisorOutputTokens,
+} from './tokens.js'
 
 export type { AdvisorCall, AdvisorResult, AdvisorStatus } from './shared.js'
 
@@ -32,13 +38,14 @@ Rules:
 - If the work meets the user's request so far and nothing important is missing, say so in one sentence and stop.
 - Address the agent directly. Be specific. Do not claim to have run anything. Keep your answer under 300 words unless a concise answer would lose something important.`
 
+const ADVISOR_SYSTEM_PROMPT_TOKENS = estimateAdvisorTokens(ADVISOR_SYSTEM_PROMPT)
+
 /** Per-call settings after defaults and bounds have been applied by the host tool. */
 export interface AdvisorRunOptions {
   provider: string
   model: string
   /** Empty uses the provider route's default effort. */
   reasoningEffort?: string
-  maxTokens: number
   timeoutMs: number
   /** The calling agent's cancellation signal. */
   signal: AbortSignal
@@ -86,9 +93,12 @@ function resultForFinish(
       return text.length > 0
         ? {
             status: 'truncated',
-            message: `${text}\n\n[The advisor response reached its max-tokens limit and is incomplete.]\n${CONTINUE_GUIDANCE}`,
+            message: `${text}\n\n[The advisor response reached its max-tokens limit and is incomplete because thinking tokens count toward the same limit. Lower the advisor's reasoning effort or choose an advisor model with a larger output limit.]\n${CONTINUE_GUIDANCE}`,
           }
-        : { status: 'error', message: `The advisor reached its output limit before writing any advice. ${CONTINUE_GUIDANCE}` }
+        : {
+            status: 'error',
+            message: `The advisor used its entire output budget on thinking tokens before writing any advice. Lower the advisor's reasoning effort or choose an advisor model with a larger output limit. ${CONTINUE_GUIDANCE}`,
+          }
     case 'tool-calls':
       return {
         status: 'error',
@@ -131,7 +141,7 @@ function abortReason(signal: AbortSignal, fallback: string): unknown {
  * reasoning, image bytes, file bytes, and tool definitions stay local.
  */
 export async function runAdvisor(
-  llm: Pick<LlmRuntime, 'prepareCall'>,
+  llm: Pick<LlmRuntime, 'prepareCall' | 'resolveModelInfo'>,
   options: AdvisorRunOptions,
 ): Promise<AdvisorResult> {
   const call: AdvisorCall = {
@@ -153,6 +163,55 @@ export async function runAdvisor(
   const timeoutMs = Math.max(1, Math.floor(options.timeoutMs))
   const deadline = AbortSignal.timeout(timeoutMs)
   const signal = AbortSignal.any([options.signal, deadline])
+  let modelInfo: Awaited<ReturnType<LlmRuntime['resolveModelInfo']>>
+  try {
+    modelInfo = await llm.resolveModelInfo(call.provider, call.model, signal)
+  } catch (error) {
+    if (options.signal.aborted) throw abortReason(options.signal, 'Advisor consultation cancelled')
+    if (deadline.aborted) {
+      return {
+        status: 'timeout',
+        message: `The advisor timed out after ${timeoutMs} ms. ${CONTINUE_GUIDANCE}`,
+        call,
+      }
+    }
+    return {
+      status: 'error',
+      message: `The advisor model could not be resolved: ${describeError(error)}. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
+  }
+
+  const resolvedBudget = resolveAdvisorBudget({
+    contextWindow: modelInfo.context?.contextWindow,
+    defaultMaxTokens: modelInfo.defaultMaxTokens,
+    systemPromptTokens: ADVISOR_SYSTEM_PROMPT_TOKENS,
+  })
+  if (!resolvedBudget.ok) {
+    return {
+      status: 'error',
+      message: `The advisor model's context window (${resolvedBudget.windowTokens} tokens) is too small to fit the minimum input and output budgets. Choose an advisor model with a larger context window. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
+  }
+
+  const budget = resolvedBudget.budget
+  const snapshot = buildSystemSnapshot(options.messages, { maxTokens: budget.snapshotBudget })
+  const separator = snapshot === '' ? '' : '\n\n'
+  const transcript = buildTranscript(options.messages, {
+    maxTokens: budget.conversationBudget - estimateAdvisorTokens(snapshot) - estimateAdvisorTokens(separator),
+  })
+  const questionText = `${snapshot}${separator}${transcript.text}`
+  const inputTokens =
+    ADVISOR_SYSTEM_PROMPT_TOKENS + estimateAdvisorTokens(questionText) + ADVISOR_REQUEST_FRAME_TOKENS
+  if (inputTokens > budget.inputLimit) {
+    return {
+      status: 'error',
+      message: `The advisor request does not fit the model's context window (${budget.windowTokens} tokens). Choose an advisor model with a larger context window. ${CONTINUE_GUIDANCE}`,
+      call,
+    }
+  }
+  const outputTokens = resolveAdvisorOutputTokens(budget, inputTokens)
   let prepared: Awaited<ReturnType<LlmRuntime['prepareCall']>>
 
   try {
@@ -160,7 +219,7 @@ export async function runAdvisor(
     const config: LlmCallConfig = {
       provider: call.provider,
       model: call.model,
-      maxTokens: options.maxTokens,
+      maxTokens: outputTokens,
       ...(effort ? { reasoningEffort: effort as ReasoningEffortId } : {}),
     }
     prepared = await llm.prepareCall(config, signal)
@@ -184,15 +243,6 @@ export async function runAdvisor(
   const blocks = new Map<number, string>()
 
   try {
-    const budget = transcriptBudgetChars(prepared.context?.contextWindow, options.maxTokens)
-    const snapshot = buildSystemSnapshot(options.messages, {
-      maxChars: Math.min(12_000, Math.floor(budget / 2)),
-    })
-    const separator = snapshot === '' ? '' : '\n\n'
-    const transcript = buildTranscript(options.messages, {
-      maxChars: budget - snapshot.length - separator.length,
-    })
-    const questionText = `${snapshot}${separator}${transcript.text}`
     const userBlock: ContentBlock = { type: 'text', text: questionText }
     call.question = questionText
     call.answer = ''
