@@ -13,7 +13,6 @@ function config(
     provider: field(route.provider ?? ''),
     model: field(route.model ?? ''),
     reasoningEffort: field(''),
-    maxTokens: field(2048),
     timeoutSeconds: field(180),
     sessionSelections: field(sessionSelections),
   } as unknown as AdvisorConfig

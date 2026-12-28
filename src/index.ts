@@ -37,14 +37,6 @@ export const Config = z.object({
     .default(ADVISOR_DEFAULTS.reasoningEffort)
     .description('Optional provider-specific reasoning effort id. Empty uses the route default.')
     .volatile(),
-  maxTokens: z
-    .number()
-    .step(1)
-    .min(ADVISOR_LIMITS.maxTokens.min)
-    .max(ADVISOR_LIMITS.maxTokens.max)
-    .default(ADVISOR_DEFAULTS.maxTokens)
-    .description('Maximum tokens the advisor may write.')
-    .volatile(),
   timeoutSeconds: z
     .number()
     .step(1)
@@ -91,11 +83,6 @@ function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings 
     provider: config.provider.get() ?? '',
     model: config.model.get() ?? '',
     reasoningEffort: config.reasoningEffort.get() ?? '',
-    maxTokens: clamp(
-      config.maxTokens.get() ?? ADVISOR_DEFAULTS.maxTokens,
-      ADVISOR_LIMITS.maxTokens.min,
-      ADVISOR_LIMITS.maxTokens.max,
-    ),
     timeoutSeconds: clamp(
       config.timeoutSeconds.get() ?? ADVISOR_DEFAULTS.timeoutSeconds,
       ADVISOR_LIMITS.timeoutSeconds.min,

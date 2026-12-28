@@ -43,7 +43,6 @@ interface Draft {
   provider: string
   model: string
   reasoningEffort: string
-  maxTokens: string
   timeoutSeconds: string
 }
 
@@ -62,7 +61,6 @@ function toDraft(settings: Omit<AdvisorSettings, 'sessionSelections'>): Draft {
     provider: settings.provider ?? '',
     model: settings.model ?? '',
     reasoningEffort: settings.reasoningEffort ?? '',
-    maxTokens: String(settings.maxTokens ?? ADVISOR_DEFAULTS.maxTokens),
     timeoutSeconds: String(settings.timeoutSeconds ?? ADVISOR_DEFAULTS.timeoutSeconds),
   }
 }
@@ -78,20 +76,6 @@ function parseDraft(
   const provider = draft.provider.trim()
   const model = draft.model.trim()
   if ((provider.length === 0) !== (model.length === 0)) return { message: t('pairRequired') }
-
-  const maxTokens = Number(draft.maxTokens.trim())
-  if (
-    !Number.isInteger(maxTokens) ||
-    maxTokens < ADVISOR_LIMITS.maxTokens.min ||
-    maxTokens > ADVISOR_LIMITS.maxTokens.max
-  ) {
-    return {
-      message: t('invalidRange', {
-        min: ADVISOR_LIMITS.maxTokens.min,
-        max: ADVISOR_LIMITS.maxTokens.max,
-      }),
-    }
-  }
 
   const timeoutSeconds = Number(draft.timeoutSeconds.trim())
   if (
@@ -112,7 +96,6 @@ function parseDraft(
       provider,
       model,
       reasoningEffort: draft.reasoningEffort.trim(),
-      maxTokens,
       timeoutSeconds,
     },
   }
@@ -607,8 +590,6 @@ export function AdvisorFooter(props: AdvisorFooterProps): ReactElement {
     model: `${id}-model`,
     reasoning: `${id}-reasoning`,
     reasoningHint: `${id}-reasoning-hint`,
-    maxTokens: `${id}-max-tokens`,
-    maxTokensHint: `${id}-max-tokens-hint`,
     timeout: `${id}-timeout`,
     timeoutHint: `${id}-timeout-hint`,
   }
@@ -764,53 +745,28 @@ export function AdvisorFooter(props: AdvisorFooterProps): ReactElement {
                 <span className="dsh-advisor-hint" id={ids.reasoningHint}>{t('reasoningEffortHint')}</span>
               </div>
 
-              <div className="dsh-advisor-grid">
-                <label className="dsh-advisor-field">
-                  <span className="dsh-advisor-label">{t('maxTokens')}</span>
-                  <input
-                    className="dsh-advisor-input"
-                    id={ids.maxTokens}
-                    type="number"
-                    min={ADVISOR_LIMITS.maxTokens.min}
-                    max={ADVISOR_LIMITS.maxTokens.max}
-                    step={1}
-                    aria-describedby={ids.maxTokensHint}
-                    value={effective.maxTokens}
-                    onChange={(event) => { change('maxTokens', event.target.value) }}
-                    disabled={!writable || busy}
-                  />
-                  <span className="dsh-advisor-hint" id={ids.maxTokensHint}>
-                    {t('rangeHint', {
-                      min: ADVISOR_LIMITS.maxTokens.min,
-                      max: ADVISOR_LIMITS.maxTokens.max,
-                      default: ADVISOR_DEFAULTS.maxTokens,
-                    })}
-                  </span>
-                </label>
-
-                <label className="dsh-advisor-field">
-                  <span className="dsh-advisor-label">{t('timeoutSeconds')}</span>
-                  <input
-                    className="dsh-advisor-input"
-                    id={ids.timeout}
-                    type="number"
-                    min={ADVISOR_LIMITS.timeoutSeconds.min}
-                    max={ADVISOR_LIMITS.timeoutSeconds.max}
-                    step={1}
-                    aria-describedby={ids.timeoutHint}
-                    value={effective.timeoutSeconds}
-                    onChange={(event) => { change('timeoutSeconds', event.target.value) }}
-                    disabled={!writable || busy}
-                  />
-                  <span className="dsh-advisor-hint" id={ids.timeoutHint}>
-                    {t('rangeHint', {
-                      min: ADVISOR_LIMITS.timeoutSeconds.min,
-                      max: ADVISOR_LIMITS.timeoutSeconds.max,
-                      default: ADVISOR_DEFAULTS.timeoutSeconds,
-                    })}
-                  </span>
-                </label>
-              </div>
+              <label className="dsh-advisor-field">
+                <span className="dsh-advisor-label">{t('timeoutSeconds')}</span>
+                <input
+                  className="dsh-advisor-input"
+                  id={ids.timeout}
+                  type="number"
+                  min={ADVISOR_LIMITS.timeoutSeconds.min}
+                  max={ADVISOR_LIMITS.timeoutSeconds.max}
+                  step={1}
+                  aria-describedby={ids.timeoutHint}
+                  value={effective.timeoutSeconds}
+                  onChange={(event) => { change('timeoutSeconds', event.target.value) }}
+                  disabled={!writable || busy}
+                />
+                <span className="dsh-advisor-hint" id={ids.timeoutHint}>
+                  {t('rangeHint', {
+                    min: ADVISOR_LIMITS.timeoutSeconds.min,
+                    max: ADVISOR_LIMITS.timeoutSeconds.max,
+                    default: ADVISOR_DEFAULTS.timeoutSeconds,
+                  })}
+                </span>
+              </label>
             </div>
 
             {feedback !== null && (
