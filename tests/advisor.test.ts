@@ -9,7 +9,8 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { ADVISOR_SYSTEM_PROMPT, runAdvisor, type AdvisorRunOptions } from '../src/advisor.js'
 import { ADVISOR_SNAPSHOT_HEADING } from '../src/shared.js'
-import { transcriptBudgetChars } from '../src/transcript.js'
+import { transcriptBudgetTokens } from '../src/transcript.js'
+import { estimateAdvisorTokens } from '../src/tokens.js'
 
 interface Capture {
   config?: LlmCallConfig
@@ -130,7 +131,7 @@ describe('runAdvisor', () => {
     expect(capture.request?.tools).toBeUndefined()
   })
 
-  it('shares one character budget between the snapshot and the transcript', async () => {
+  it('shares one token budget between the snapshot and the transcript', async () => {
     const capture: Capture = {}
     const llm = makeLlm(async function* () {
       yield { type: 'text-delta', index: 0, text: 'ok' }
@@ -159,7 +160,7 @@ describe('runAdvisor', () => {
     const sent = capture.request?.messages[0]?.content[0]
     const text = sent?.type === 'text' ? sent.text : ''
 
-    expect(text.length).toBeLessThanOrEqual(transcriptBudgetChars(4_000, 1024))
+    expect(estimateAdvisorTokens(text)).toBeLessThanOrEqual(transcriptBudgetTokens(4_000, 1024))
     expect(text).toContain('LATEST TAIL')
     expect(text).toContain('characters omitted from the end of this message')
     expect(text).toContain('earlier message')

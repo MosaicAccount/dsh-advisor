@@ -1,9 +1,16 @@
 /** Render the conversation into the bounded, text-only transcript an advisor reads. */
 
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
+import {
+  ADVISOR_CONTEXT_SAFETY_TOKENS,
+  ADVISOR_FALLBACK_CONTEXT_WINDOW,
+  ADVISOR_MAX_ENTRY_TOKENS,
+  ADVISOR_MAX_INPUT_TOKENS,
+  estimateAdvisorTokens,
+} from './tokens.js'
 import { ADVISOR_SNAPSHOT_HEADING, ADVISOR_SNAPSHOT_UNAVAILABLE } from './shared.js'
 
-/** Result of fitting a conversation into a character budget. */
+/** Result of fitting a conversation into a token budget. */
 export interface AdvisorTranscript {
   /** The text sent to the advisor. */
   text: string
@@ -17,16 +24,16 @@ export interface AdvisorTranscript {
 
 /** Limits applied to every message and to the final transcript. */
 export interface TranscriptOptions {
-  /** Maximum characters in the returned text. */
-  maxChars: number
-  /** Maximum characters taken from one message before assembling the transcript. */
-  maxEntryChars?: number
+  /** Maximum estimated tokens in the returned text. */
+  maxTokens: number
+  /** Maximum estimated tokens taken from one message before assembling the transcript. */
+  maxEntryTokens?: number
 }
 
 /** Limits for formatting the main agent's current system prompt into the transcript. */
 export interface SystemSnapshotOptions {
-  /** Maximum characters in the returned snapshot. */
-  maxChars: number
+  /** Maximum estimated tokens in the returned snapshot. */
+  maxTokens: number
 }
 
 interface FoldedSection {
@@ -49,16 +56,35 @@ function cutMarker(omittedChars: number): string {
   return `\n[... ${omittedChars} characters omitted from the end of this message ...]`
 }
 
-/** Clip one string to a maximum length, including an explicit omission marker. */
-function clip(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text
-  let prefixLength = Math.max(0, maxChars - cutMarker(text.length).length)
-  // The marker length depends on the omitted digit count; settle it before slicing.
-  for (let pass = 0; pass < 2; pass += 1) {
-    prefixLength = Math.max(0, maxChars - cutMarker(text.length - prefixLength).length)
+/** Longest prefix of `text` that fits the token budget. */
+function longestPrefix(text: string, maxTokens: number): number {
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (estimateAdvisorTokens(text.slice(0, mid)) <= maxTokens) low = mid
+    else high = mid - 1
   }
-  if (prefixLength < 20) return text.slice(0, maxChars)
-  return `${text.slice(0, prefixLength)}${cutMarker(text.length - prefixLength)}`
+  return low
+}
+
+/** Clip one string to a token budget, including an explicit omission marker. */
+function clip(text: string, maxTokens: number): string {
+  const budget = Math.max(1, Math.floor(maxTokens))
+  if (estimateAdvisorTokens(text) <= budget) return text
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    const omitted = text.length - mid
+    const candidate = omitted > 0 ? `${text.slice(0, mid)}${cutMarker(omitted)}` : text.slice(0, mid)
+    if (estimateAdvisorTokens(candidate) <= budget) low = mid
+    else high = mid - 1
+  }
+  if (low > 0) return `${text.slice(0, low)}${cutMarker(text.length - low)}`
+  const markerOnly = cutMarker(text.length)
+  if (estimateAdvisorTokens(markerOnly) <= budget) return markerOnly
+  return text.slice(0, longestPrefix(text, budget))
 }
 
 /** Render one block without exposing hidden reasoning or binary attachments. */
@@ -150,14 +176,17 @@ function assemble(entries: readonly Entry[], included: ReadonlySet<number>, tota
       continue
     }
     if (omittedRun > 0) {
-      parts.push(
-        `[... ${omittedRun} earlier message${omittedRun === 1 ? '' : 's'} omitted to fit the advisor context limit ...]`,
-      )
+      parts.push(omissionMarker(omittedRun))
       omittedRun = 0
     }
     parts.push(entry.text)
   }
   return parts.join('\n\n')
+}
+
+/** Marker for a contiguous run of omitted messages. */
+function omissionMarker(count: number): string {
+  return `[... ${count} earlier message${count === 1 ? '' : 's'} omitted to fit the advisor context limit ...]`
 }
 
 /**
@@ -166,8 +195,8 @@ function assemble(entries: readonly Entry[], included: ReadonlySet<number>, tota
  * The omitted messages are replaced by an explicit marker.
  */
 export function buildTranscript(messages: readonly Message[], options: TranscriptOptions): AdvisorTranscript {
-  const maxChars = Math.max(200, Math.floor(options.maxChars))
-  const maxEntryChars = Math.max(200, Math.floor(options.maxEntryChars ?? 12_000))
+  const maxTokens = Math.max(1, Math.floor(options.maxTokens))
+  const maxEntryTokens = Math.max(1, Math.floor(options.maxEntryTokens ?? ADVISOR_MAX_ENTRY_TOKENS))
   const toolNames = collectToolNames(messages)
   const firstUserId = messages.findIndex(message => message.role === 'user')
   const entries: Entry[] = []
@@ -182,10 +211,16 @@ export function buildTranscript(messages: readonly Message[], options: Transcrip
   }
 
   // Work with a clipped view so one enormous tool result cannot consume the whole budget.
-  const clipped = entries.map(entry => ({ ...entry, text: clip(entry.text, Math.min(maxEntryChars, maxChars)) }))
+  const clipped = entries.map(entry => ({
+    ...entry,
+    text: clip(entry.text, Math.min(maxEntryTokens, maxTokens)),
+  }))
   const wasClipped = clipped.some((entry, index) => entry.text !== entries[index]!.text)
-  const clippedTotal = clipped.reduce((sum, entry) => sum + entry.text.length, 0) + Math.max(0, clipped.length - 1) * 2
-  if (clippedTotal <= maxChars) {
+  const separatorTokens = estimateAdvisorTokens('\n\n')
+  const clippedTotal =
+    clipped.reduce((sum, entry) => sum + estimateAdvisorTokens(entry.text), 0) +
+    Math.max(0, clipped.length - 1) * separatorTokens
+  if (clippedTotal <= maxTokens) {
     return {
       text: clipped.map(entry => entry.text).join('\n\n'),
       included: clipped.length,
@@ -195,16 +230,17 @@ export function buildTranscript(messages: readonly Message[], options: Transcrip
   }
 
   // Reserve room for the one omission marker. The exact count is fixed after selection.
-  const omissionReserve = 160
+  const omissionReserve = estimateAdvisorTokens(omissionMarker(clipped.length))
+  const minUsefulTokens = 32
   const included = new Set<number>()
   let used = 0
   const firstUser = clipped.find(entry => entry.firstUser)
 
   if (firstUser !== undefined) {
-    const head = firstUser.text
-    if (head.length + omissionReserve <= maxChars) {
+    const headTokens = estimateAdvisorTokens(firstUser.text)
+    if (headTokens + omissionReserve <= maxTokens) {
       included.add(firstUser.index)
-      used += head.length
+      used += headTokens
     }
   }
 
@@ -213,34 +249,35 @@ export function buildTranscript(messages: readonly Message[], options: Transcrip
   const tailEntries = [...clipped].reverse()
   for (const entry of tailEntries) {
     if (included.has(entry.index)) continue
-    const separator = used > 0 ? 2 : 0
-    const spaceLeft = maxChars - used - omissionReserve - separator
-    if (spaceLeft < 120) break
-    if (entry.text.length <= spaceLeft) {
+    const separator = used > 0 ? separatorTokens : 0
+    const spaceLeft = maxTokens - used - omissionReserve - separator
+    if (spaceLeft < minUsefulTokens) break
+    const entryTokens = estimateAdvisorTokens(entry.text)
+    if (entryTokens <= spaceLeft) {
       included.add(entry.index)
-      used += entry.text.length + separator
+      used += entryTokens + separator
       continue
     }
     // Use a shortened copy of the newest message only when there is enough room
     // for a useful excerpt; anything shorter is not worth including.
     const partial = clip(entry.text, spaceLeft)
-    if (partial.length >= 120) {
+    if (estimateAdvisorTokens(partial) >= minUsefulTokens) {
       const index = clipped.findIndex(candidate => candidate.index === entry.index)
       if (index >= 0) clipped[index] = { ...clipped[index]!, text: partial }
       included.add(entry.index)
-      used += partial.length + separator
+      used += estimateAdvisorTokens(partial) + separator
     }
     break
   }
 
   let text = assemble(clipped, included, messages.length)
   // Defensive bound for the unlikely case where marker text pushes the result over.
-  if (text.length > maxChars) {
+  if (estimateAdvisorTokens(text) > maxTokens) {
     // Drop the newest included message and retry; then clip as a last resort.
     const newest = [...included].sort((a, b) => b - a)[0]
     if (newest !== undefined) included.delete(newest)
     text = assemble(clipped, included, messages.length)
-    if (text.length > maxChars) text = clip(text, maxChars)
+    if (estimateAdvisorTokens(text) > maxTokens) text = clip(text, maxTokens)
   }
 
   const includedCount = included.size
@@ -261,7 +298,7 @@ export function buildSystemSnapshot(
   messages: readonly Message[],
   options: SystemSnapshotOptions,
 ): string {
-  const maxChars = Math.max(1, Math.floor(options.maxChars))
+  const maxTokens = Math.max(1, Math.floor(options.maxTokens))
   const sections = new Map<string, FoldedSection>()
   let sawSystem = false
   let available = true
@@ -306,20 +343,20 @@ export function buildSystemSnapshot(
     }
   }
 
-  if (!sawSystem || !available) return clip(ADVISOR_SNAPSHOT_UNAVAILABLE, maxChars)
+  if (!sawSystem || !available) return clip(ADVISOR_SNAPSHOT_UNAVAILABLE, maxTokens)
   const parts = [...sections.values()]
     .filter(section => section.text.length > 0)
     .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map(section => section.text)
   if (parts.length === 0) return ''
-  return clip(`${ADVISOR_SNAPSHOT_HEADING}\n${parts.join('\n\n')}`, maxChars)
+  return clip(`${ADVISOR_SNAPSHOT_HEADING}\n${parts.join('\n\n')}`, maxTokens)
 }
 
-/** Convert a model context window into a conservative transcript character budget. */
-export function transcriptBudgetChars(contextWindow: number | undefined, maxTokens: number): number {
-  if (contextWindow === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0) return 100_000
-  // Reserve the advisor system prompt, tool framing and output allowance. 1.5
-  // characters per token is conservative for mixed English/Chinese text.
-  const availableTokens = contextWindow - maxTokens - 1_500
-  return Math.max(2_000, Math.min(120_000, Math.floor(availableTokens * 1.5)))
+/** Convert a model context window into a conservative transcript token budget. */
+export function transcriptBudgetTokens(contextWindow: number | undefined, outputTokens: number): number {
+  const window = contextWindow !== undefined && Number.isFinite(contextWindow) && contextWindow > 0
+    ? Math.floor(contextWindow)
+    : ADVISOR_FALLBACK_CONTEXT_WINDOW
+  const available = window - Math.max(0, Math.floor(outputTokens)) - ADVISOR_CONTEXT_SAFETY_TOKENS
+  return Math.max(1, Math.min(ADVISOR_MAX_INPUT_TOKENS, available))
 }

@@ -10,7 +10,8 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { AdvisorCall, AdvisorResult } from './shared.js'
-import { buildSystemSnapshot, buildTranscript, transcriptBudgetChars } from './transcript.js'
+import { buildSystemSnapshot, buildTranscript, transcriptBudgetTokens } from './transcript.js'
+import { ADVISOR_SNAPSHOT_MAX_TOKENS, estimateAdvisorTokens } from './tokens.js'
 
 export type { AdvisorCall, AdvisorResult, AdvisorStatus } from './shared.js'
 
@@ -184,13 +185,13 @@ export async function runAdvisor(
   const blocks = new Map<number, string>()
 
   try {
-    const budget = transcriptBudgetChars(prepared.context?.contextWindow, options.maxTokens)
+    const budget = transcriptBudgetTokens(prepared.context?.contextWindow, options.maxTokens)
     const snapshot = buildSystemSnapshot(options.messages, {
-      maxChars: Math.min(12_000, Math.floor(budget / 2)),
+      maxTokens: Math.min(ADVISOR_SNAPSHOT_MAX_TOKENS, Math.floor(budget / 2)),
     })
     const separator = snapshot === '' ? '' : '\n\n'
     const transcript = buildTranscript(options.messages, {
-      maxChars: budget - snapshot.length - separator.length,
+      maxTokens: budget - estimateAdvisorTokens(snapshot) - estimateAdvisorTokens(separator),
     })
     const questionText = `${snapshot}${separator}${transcript.text}`
     const userBlock: ContentBlock = { type: 'text', text: questionText }

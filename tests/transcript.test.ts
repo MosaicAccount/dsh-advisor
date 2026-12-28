@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
-import { buildSystemSnapshot, buildTranscript, transcriptBudgetChars } from '../src/transcript.js'
+import { buildSystemSnapshot, buildTranscript } from '../src/transcript.js'
+import { estimateAdvisorTokens } from '../src/tokens.js'
 import { ADVISOR_SNAPSHOT_HEADING, ADVISOR_SNAPSHOT_UNAVAILABLE } from '../src/shared.js'
 
 function message(role: Message['role'], content: ContentBlock[], extra: Record<string, unknown> = {}): Message {
@@ -28,7 +29,7 @@ describe('buildTranscript', () => {
         { type: 'tool-call', id: 'call-1', name: 'read_file', arguments: '{"path":"a.ts"}' } as ContentBlock,
         text('I am checking.'),
       ]),
-    ], { maxChars: 10_000 })
+    ], { maxTokens: 10_000 })
 
     expect(transcript.truncated).toBe(false)
     expect(transcript.text).toContain('[User]\nPlease fix the bug.')
@@ -44,7 +45,7 @@ describe('buildTranscript', () => {
   })
 
   it('reports empty conversations without inventing context', () => {
-    expect(buildTranscript([], { maxChars: 1000 })).toEqual({
+    expect(buildTranscript([], { maxTokens: 1000 })).toEqual({
       text: '(No conversation messages are available.)',
       included: 0,
       omitted: 0,
@@ -60,7 +61,7 @@ describe('buildTranscript', () => {
       message('assistant', [text('LATEST TAIL')]),
     ]
 
-    const transcript = buildTranscript(messages, { maxChars: 1300, maxEntryChars: 700 })
+    const transcript = buildTranscript(messages, { maxTokens: 320, maxEntryTokens: 175 })
 
     expect(transcript.truncated).toBe(true)
     expect(transcript.omitted).toBeGreaterThan(0)
@@ -68,33 +69,20 @@ describe('buildTranscript', () => {
     expect(transcript.text).toContain('characters omitted from the end of this message')
     expect(transcript.text).toContain('LATEST TAIL')
     expect(transcript.text).toContain('earlier message')
-    expect(transcript.text.length).toBeLessThanOrEqual(1300)
+    expect(estimateAdvisorTokens(transcript.text)).toBeLessThanOrEqual(320)
   })
 
   it('shortens oversized single messages even when the whole conversation could fit it', () => {
     const transcript = buildTranscript(
       [message('user', [text(`start-${'x'.repeat(2000)}-end`)])],
-      { maxChars: 5000, maxEntryChars: 300 },
+      { maxTokens: 1250, maxEntryTokens: 75 },
     )
 
     expect(transcript.truncated).toBe(true)
     expect(transcript.included).toBe(1)
     expect(transcript.omitted).toBe(0)
     expect(transcript.text).toContain('characters omitted from the end of this message')
-    expect(transcript.text.length).toBeLessThanOrEqual(5000)
-  })
-})
-
-describe('transcriptBudgetChars', () => {
-  it('uses a conservative default without model context metadata', () => {
-    expect(transcriptBudgetChars(undefined, 2048)).toBe(100_000)
-    expect(transcriptBudgetChars(0, 2048)).toBe(100_000)
-  })
-
-  it('reserves output tokens and clamps the transcript budget', () => {
-    expect(transcriptBudgetChars(32_000, 2048)).toBe(42_678)
-    expect(transcriptBudgetChars(4000, 2048)).toBe(2_000)
-    expect(transcriptBudgetChars(1_000_000, 2048)).toBe(120_000)
+    expect(estimateAdvisorTokens(transcript.text)).toBeLessThanOrEqual(1250)
   })
 })
 
@@ -124,7 +112,7 @@ describe('buildSystemSnapshot', () => {
           { name: 'd', state: 'active', order: 15, contentIndex: 2 },
         ],
       }),
-    ], { maxChars: 5_000 })
+    ], { maxTokens: 5_000 })
 
     expect(snapshot).toBe(`${ADVISOR_SNAPSHOT_HEADING}\nB\n\nD\n\nA new`)
   })
@@ -140,7 +128,7 @@ describe('buildSystemSnapshot', () => {
         reset: true,
         sections: [{ name: 'b', state: 'active', order: 5, contentIndex: 0 }],
       }),
-    ], { maxChars: 5_000 })
+    ], { maxTokens: 5_000 })
 
     expect(snapshot).toBe(`${ADVISOR_SNAPSHOT_HEADING}\nReset rule`)
   })
@@ -148,11 +136,11 @@ describe('buildSystemSnapshot', () => {
   it('marks the system prompt as omitted when it cannot be reconstructed', () => {
     expect(buildSystemSnapshot(
       [message('user', [text('hello')])],
-      { maxChars: 1_000 },
+      { maxTokens: 1_000 },
     )).toBe(ADVISOR_SNAPSHOT_UNAVAILABLE)
     expect(buildSystemSnapshot(
       [system(['Legacy whole prompt'], { kind: 'system-prompt' })],
-      { maxChars: 1_000 },
+      { maxTokens: 1_000 },
     )).toBe(ADVISOR_SNAPSHOT_UNAVAILABLE)
   })
 
@@ -162,7 +150,7 @@ describe('buildSystemSnapshot', () => {
         kind: 'system-prompt',
         sections: [{ name: 'a', state: 'active', order: 0, contentIndex: 0 }],
       })],
-      { maxChars: 1_000 },
+      { maxTokens: 1_000 },
     )).toBe('')
   })
 
@@ -172,10 +160,10 @@ describe('buildSystemSnapshot', () => {
         kind: 'system-prompt',
         sections: [{ name: 'a', state: 'active', order: 0, contentIndex: 0 }],
       })],
-      { maxChars: 500 },
+      { maxTokens: 125 },
     )
 
-    expect(snapshot.length).toBeLessThanOrEqual(500)
+    expect(estimateAdvisorTokens(snapshot)).toBeLessThanOrEqual(125)
     expect(snapshot).toContain('characters omitted from the end of this message')
   })
 })
