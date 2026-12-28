@@ -189,6 +189,7 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         reasoningEffort: settings.reasoningEffort,
         timeoutMs: settings.timeoutSeconds * 1000,
         signal: exec.signal,
+        sessionId: agent.session.id,
         messages,
       })
     },

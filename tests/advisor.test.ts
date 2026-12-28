@@ -83,6 +83,7 @@ function options(overrides: Partial<AdvisorRunOptions> = {}): AdvisorRunOptions 
     reasoningEffort: '',
     timeoutMs: 5_000,
     signal: controller.signal,
+    sessionId: 'session-main' as AdvisorRunOptions['sessionId'],
     messages: conversation(),
     ...overrides,
   }
@@ -153,6 +154,20 @@ describe('runAdvisor', () => {
     expect(sent?.type === 'text' ? sent.text : '').toContain('Follow the repository rules.')
     expect(result.call.question).toBe(sent?.type === 'text' ? sent.text : undefined)
     expect(capture.request?.tools).toBeUndefined()
+    expect(capture.request?.sessionId).toBe('session-main')
+  })
+
+  it('forwards the calling session id to the prepared stream', async () => {
+    const capture: Capture = {}
+    const llm = makeLlm(async function* () {
+      yield { type: 'text-delta', index: 0, text: 'ok' }
+      yield stop()
+    }, capture)
+    const sessionId = 'session-opencode' as AdvisorRunOptions['sessionId']
+
+    await runAdvisor(llm, options({ sessionId }))
+
+    expect(capture.request?.sessionId).toBe(sessionId)
   })
 
   it('shares one token budget between the snapshot and the transcript', async () => {

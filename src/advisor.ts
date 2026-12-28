@@ -3,6 +3,7 @@
 import type {
   ContentBlock,
   FinishReason,
+  GenerateOptions,
   LlmCallConfig,
   LlmRuntime,
   Message,
@@ -49,6 +50,8 @@ export interface AdvisorRunOptions {
   timeoutMs: number
   /** The calling agent's cancellation signal. */
   signal: AbortSignal
+  /** Session routing identity carried by the advisor request. */
+  sessionId: NonNullable<GenerateOptions['sessionId']>
   /** Complete conversation state from the calling session. */
   messages: readonly Message[]
 }
@@ -251,6 +254,7 @@ export async function runAdvisor(
       ...prepared.config,
       system: ADVISOR_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: [userBlock] }],
+      sessionId: options.sessionId,
       signal,
     })
     for await (const chunk of stream as AsyncIterable<StreamChunk>) {
