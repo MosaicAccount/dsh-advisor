@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ADVISOR_DEFAULTS, resolveAdvisorSettings } from '../src/shared.js'
+import { Config } from '../src/index.js'
+import { ADVISOR_DEFAULTS, ADVISOR_LIMITS, resolveAdvisorSettings } from '../src/shared.js'
 
 describe('resolveAdvisorSettings', () => {
   const global = {
@@ -30,9 +31,22 @@ describe('resolveAdvisorSettings', () => {
     })
   })
 
-  it('keeps the shared token and timeout limits', () => {
+  it('keeps the shared timeout limit', () => {
     const resolved = resolveAdvisorSettings(settings, 'session-1')
-    expect(resolved.maxTokens).toBe(global.maxTokens)
     expect(resolved.timeoutSeconds).toBe(global.timeoutSeconds)
+  })
+
+  it('no longer declares a maximum output setting', () => {
+    expect('maxTokens' in ADVISOR_DEFAULTS).toBe(false)
+    expect(ADVISOR_LIMITS).toEqual({ timeoutSeconds: { min: 10, max: 900 } })
+    const schema = Config as unknown as { dict: Record<string, unknown> }
+    expect(Object.keys(schema.dict)).not.toContain('maxTokens')
+    expect(Object.keys(schema.dict)).toEqual([
+      'provider',
+      'model',
+      'reasoningEffort',
+      'timeoutSeconds',
+      'sessionSelections',
+    ])
   })
 })

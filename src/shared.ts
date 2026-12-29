@@ -60,8 +60,6 @@ export interface AdvisorSettings {
   model: string
   /** Optional provider-specific reasoning effort id. Empty uses the route default. */
   reasoningEffort: string
-  /** Maximum tokens the advisor may write. */
-  maxTokens: number
   /** Time limit for one consultation, in seconds. */
   timeoutSeconds: number
   /** Per-session advisor selections, keyed by session id. */
@@ -73,14 +71,12 @@ export const ADVISOR_DEFAULTS: AdvisorSettings = {
   provider: '',
   model: '',
   reasoningEffort: '',
-  maxTokens: 2048,
   timeoutSeconds: 180,
   sessionSelections: {},
 }
 
-/** Smallest and largest values accepted by the numeric settings. */
+/** Smallest and largest values accepted by the timeout setting. */
 export const ADVISOR_LIMITS = {
-  maxTokens: { min: 128, max: 32768 },
   timeoutSeconds: { min: 10, max: 900 },
 } as const
 

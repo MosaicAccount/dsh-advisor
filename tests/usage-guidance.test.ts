@@ -13,7 +13,6 @@ function config(
     provider: field(route.provider ?? ''),
     model: field(route.model ?? ''),
     reasoningEffort: field(''),
-    maxTokens: field(2048),
     timeoutSeconds: field(180),
     sessionSelections: field(sessionSelections),
   } as unknown as AdvisorConfig
@@ -59,7 +58,7 @@ describe('apply', () => {
     route: { provider?: string; model?: string },
     visible: boolean | 'throws',
   ) {
-    let registered: { name: string; text: (context: unknown) => string } | undefined
+    let registered: { name: string; order: number; text: (context: unknown) => string } | undefined
     const ctx = {
       effect: (callback: () => () => void) => callback(),
       tools: {
@@ -70,7 +69,7 @@ describe('apply', () => {
         },
       },
       systemPrompt: {
-        section: (section: { name: string; text: (context: unknown) => string }) => {
+        section: (section: { name: string; order: number; text: (context: unknown) => string }) => {
           registered = section
           return () => {}
         },
@@ -85,6 +84,7 @@ describe('apply', () => {
     const context = { session: { id: 'session-1' }, scope: {} }
     const configured = registeredSection({ provider: 'provider-a', model: 'model-a' }, true)
     expect(configured.name).toBe('dsh-advisor:usage')
+    expect(configured.order).toBe(50)
     expect(configured.text(context)).toBe(ADVISOR_USAGE_GUIDANCE)
     expect(registeredSection({}, true).text(context)).toBe('')
     expect(registeredSection({ provider: 'provider-a', model: 'model-a' }, false).text(context)).toBe('')

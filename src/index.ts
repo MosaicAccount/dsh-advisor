@@ -37,14 +37,6 @@ export const Config = z.object({
     .default(ADVISOR_DEFAULTS.reasoningEffort)
     .description('Optional provider-specific reasoning effort id. Empty uses the route default.')
     .volatile(),
-  maxTokens: z
-    .number()
-    .step(1)
-    .min(ADVISOR_LIMITS.maxTokens.min)
-    .max(ADVISOR_LIMITS.maxTokens.max)
-    .default(ADVISOR_DEFAULTS.maxTokens)
-    .description('Maximum tokens the advisor may write.')
-    .volatile(),
   timeoutSeconds: z
     .number()
     .step(1)
@@ -67,13 +59,21 @@ export const Config = z.object({
 type ConfigValue = Schemastery.TypeT<typeof Config>
 
 /** When to ask the advisor and how to treat its answer; injected while the tool is reachable. */
-export const ADVISOR_USAGE_GUIDANCE = `Advisor tool: ask the independent advisor model for a second opinion at these moments:
-1. You finished exploring and are about to write the real answer, propose a plan, or start a large change.
-2. You keep failing at the same problem and are about to abandon the current approach.
-3. You suspect the goal, the user's constraints, or your result no longer line up.
-4. You believe the work is done and are about to send the final reply.
-Also ask when the user asks you to consult the advisor.
-For visual work, look at the latest rendered result before asking. The advisor reads text only and cannot see images. Read the advice seriously; if it conflicts with evidence you have, say what conflicts and ask once more instead of ignoring it silently. Skip the advisor for short, low-risk questions.`
+export const ADVISOR_USAGE_GUIDANCE = `<advisor>
+The advisor tool is enabled for this session. Calling it sends the conversation so far to an independent advisor model and returns review advice. It takes no parameters. To ask about something specific, write the question in your reply immediately before the call.
+
+You MUST call advisor before substantive work: before your first write, edit, or state-changing command, before committing to an interpretation, and before building on an assumption. Exploring files and reading code to understand the task is not substantive work: do that first, then call advisor before you act on what you found.
+
+You MUST also call advisor:
+- when errors keep recurring or your approach is not converging;
+- when you are considering changing your approach;
+- when you suspect the goal, the user's constraints, or your result no longer line up;
+- when you believe the task is complete, before sending the final reply. Make the deliverable durable first (write/save the file). If the user will look at the result, inspect the latest rendered result yourself before calling; the advisor reads text only and cannot see images, so state what you observed.
+
+You may skip advisor ONLY for a short reactive step whose next action is uniquely dictated by a tool result you just read. This exception does not apply to writing, editing, running state-changing commands, committing to an interpretation, making a plan, or declaring an answer.
+
+Give the advice serious weight. If a step fails empirically, or primary-source evidence contradicts a specific claim, adapt. If your evidence points one way and the advisor points another, do not silently switch: state the conflict and call advisor once more.
+</advisor>`
 
 /** Snapshot the live config for one tool call. */
 function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings {
@@ -83,11 +83,6 @@ function readSettings(config: ConfigValue, sessionId?: string): AdvisorSettings 
     provider: config.provider.get() ?? '',
     model: config.model.get() ?? '',
     reasoningEffort: config.reasoningEffort.get() ?? '',
-    maxTokens: clamp(
-      config.maxTokens.get() ?? ADVISOR_DEFAULTS.maxTokens,
-      ADVISOR_LIMITS.maxTokens.min,
-      ADVISOR_LIMITS.maxTokens.max,
-    ),
     timeoutSeconds: clamp(
       config.timeoutSeconds.get() ?? ADVISOR_DEFAULTS.timeoutSeconds,
       ADVISOR_LIMITS.timeoutSeconds.min,
@@ -192,9 +187,9 @@ function createAdvisorTool(ctx: Context, config: ConfigValue): ToolDefinition {
         provider: settings.provider,
         model: settings.model,
         reasoningEffort: settings.reasoningEffort,
-        maxTokens: settings.maxTokens,
         timeoutMs: settings.timeoutSeconds * 1000,
         signal: exec.signal,
+        sessionId: agent.session.id,
         messages,
       })
     },
@@ -210,7 +205,7 @@ export function apply(ctx: Context, config: ConfigValue): void {
     child.effect(
       () => child.systemPrompt.section({
         name: 'dsh-advisor:usage',
-        order: 4000,
+        order: 50,
         text: (context) => {
           let toolVisible = false
           try {
